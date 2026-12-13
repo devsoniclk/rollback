@@ -98,7 +98,7 @@ flowchart TD
 ## 6. Installation
 
 ```bash
-pip install rollback-engine
+pip install "git+https://github.com/devsoniclk/rollback.git"
 ```
 
 Or install from source:
