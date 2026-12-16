@@ -152,6 +152,8 @@ Exposed MCP tools:
 - `rollback_timeline_graph`: Render ASCII timeline DAG or JSON metadata of checkpoints and branches.
 - `rollback_cas_stats`: Query Content-Addressed Storage deduplication statistics and savings.
 
+Every file path an agent passes to these tools (report and patch files, sandbox and transaction writes) is resolved from the workspace root given to `--root`. Paths that leave the workspace, follow a symlink out of it, or name a protected file such as `.env` or a private key are refused.
+
 ### Precision Selective Revert & Cherry-Pick
 Revert a single corrupted file without rolling back the entire project:
 

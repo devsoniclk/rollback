@@ -49,13 +49,23 @@ class SpeculativeSandbox:
         self._is_active = True
 
     def _normalize_path(self, rel_path: Union[str, Path]) -> str:
+        root = Path(self.workspace_dir).resolve()
         p = Path(rel_path)
         if p.is_absolute():
             try:
-                p = p.relative_to(self.workspace_dir)
+                p = p.resolve().relative_to(root)
             except ValueError:
-                pass
-        return str(p).replace("\\", "/").strip("/")
+                raise ValueError(f"Path '{rel_path}' is outside the workspace '{root}'")
+        norm = str(p).replace("\\", "/").strip("/")
+        parts = [part for part in norm.split("/") if part not in ("", ".")]
+        if not parts or ".." in parts:
+            raise ValueError(f"Path '{rel_path}' does not name a file inside the workspace '{root}'")
+        norm = "/".join(parts)
+        try:
+            (root / norm).resolve().relative_to(root)
+        except ValueError:
+            raise ValueError(f"Path '{rel_path}' resolves outside the workspace '{root}' (symlink)")
+        return norm
 
     def write_file(self, rel_path: Union[str, Path], content: Union[str, bytes]) -> None:
         """Stage a file write into the memory overlay without touching physical disk."""
