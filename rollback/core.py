@@ -3,11 +3,12 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import tarfile
 import time
 from dataclasses import asdict, dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
 from .security import SecurityPolicy, SecurityViolationError
@@ -138,6 +139,49 @@ class RollbackSession:
         if not dest.exists():
             shutil.copy2(src, dest)
         return str(dest)
+
+    _SHA256_RE = re.compile(r"[0-9a-f]{64}")
+
+    def _blob_path_for(self, state: FileState) -> Optional[Path]:
+        """Locates the journal blob for a recorded file state by its content digest.
+
+        The blob is always looked up inside this session's own ``blobs_dir``. The
+        ``backup_path`` stored in checkpoint JSON is an absolute path from the machine
+        that created it, so it is not trusted: it breaks after ``import_bundle`` and a
+        forged value could make revert copy an arbitrary file into the workspace.
+        """
+        digest = state.sha256 or ""
+        if not self._SHA256_RE.fullmatch(digest):
+            return None
+        blob = self.blobs_dir / digest[:2] / digest
+        return blob if blob.is_file() else None
+
+    def _safe_workspace_path(self, rel_path: str) -> Path:
+        """Maps a journal-relative path to an absolute path that stays inside the root.
+
+        Rejects absolute paths, ``..`` components, and paths whose parent directory
+        resolves outside the root (for example a directory replaced by a symlink).
+        The final component itself may be a symlink: restores replace it via rename
+        and removals unlink the link, so neither follows it.
+        """
+        posix = PurePosixPath(rel_path)
+        native = Path(rel_path)
+        if (
+            not rel_path
+            or posix.is_absolute()
+            or native.is_absolute()
+            or ".." in posix.parts
+            or ".." in native.parts
+        ):
+            raise SecurityViolationError(f"Refusing unsafe journal path '{rel_path}'")
+        target = self.root / native
+        try:
+            target.parent.resolve().relative_to(self.root)
+        except ValueError:
+            raise SecurityViolationError(
+                f"Refusing to write '{rel_path}': its parent resolves outside workspace root '{self.root}'"
+            )
+        return target
 
     def scan_workspace(self, target_files: Optional[List[str]] = None) -> Dict[str, FileState]:
         """Scans workspace or target files and records current state."""
@@ -321,41 +365,58 @@ class RollbackSession:
         current_states = self.scan_workspace()
         actions: Dict[str, str] = {}
 
-        # 1. Clean up newly created files that did not exist in checkpoint
-        for rel_path, curr_state in current_states.items():
+        # Phase 1: validate every path and locate every blob before touching disk, so a
+        # corrupted or forged journal aborts the revert instead of leaving the workspace
+        # half reverted (with newly created files already deleted).
+        removals: List[Tuple[str, Path]] = []
+        restores: List[Tuple[str, Path, Path, Optional[int]]] = []
+
+        for rel_path in current_states:
             if rel_path not in cp.files:
-                target_file = self.root / rel_path
+                target_file = self._safe_workspace_path(rel_path)
                 if self.security_policy:
                     self.security_policy.validate_target_path(target_file)
-                if target_file.exists() and target_file.is_file():
-                    target_file.unlink()
-                    actions[rel_path] = "removed"
+                removals.append((rel_path, target_file))
 
-        # 2. Revert / restore modified, deleted, or missing files
         for rel_path, state in cp.files.items():
-            target_file = self.root / rel_path
+            target_file = self._safe_workspace_path(rel_path)
             if self.security_policy:
                 self.security_policy.validate_target_path(target_file)
 
             if not state.exists:
-                if target_file.exists() and target_file.is_file():
-                    target_file.unlink()
-                    actions[rel_path] = "removed"
+                removals.append((rel_path, target_file))
                 continue
 
             curr = current_states.get(rel_path)
             if curr and curr.exists and curr.sha256 == state.sha256:
                 continue
 
-            if not state.backup_path or not Path(state.backup_path).exists():
+            blob = self._blob_path_for(state)
+            if blob is None:
                 raise RuntimeError(f"Corrupted journal: backup blob missing for {rel_path}")
+            if target_file.is_dir() and not target_file.is_symlink():
+                raise RuntimeError(
+                    f"Cannot restore '{rel_path}': a directory now occupies that path"
+                )
+            restores.append((rel_path, target_file, blob, state.mode))
 
+        # Phase 2: apply. Each file is swapped in with an atomic rename.
+        for rel_path, target_file in removals:
+            if target_file.exists() and target_file.is_file():
+                target_file.unlink()
+                actions[rel_path] = "removed"
+
+        for rel_path, target_file, blob, mode in restores:
             target_file.parent.mkdir(parents=True, exist_ok=True)
             tmp_swap = target_file.with_suffix(".tmp_rb_swap")
-            shutil.copy2(state.backup_path, tmp_swap)
-            if state.mode:
-                tmp_swap.chmod(state.mode)
-            tmp_swap.replace(target_file)
+            try:
+                shutil.copy2(blob, tmp_swap)
+                if mode:
+                    tmp_swap.chmod(mode)
+                tmp_swap.replace(target_file)
+            except BaseException:
+                tmp_swap.unlink(missing_ok=True)
+                raise
             actions[rel_path] = "restored"
 
         return actions
