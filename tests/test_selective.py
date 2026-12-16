@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from rollback.core import RollbackSession
-from rollback.security import SecurityPolicy
+from rollback.security import SecurityPolicy, SecurityViolationError
 from rollback.selective import SelectiveRevertEngine, SelectiveRevertError
 
 
@@ -124,5 +124,65 @@ def test_selective_security_containment(temp_workspace):
     cp = session.checkpoint(label="c1")
 
     # Traversal attempt
-    with pytest.raises(Exception):
+    with pytest.raises(SelectiveRevertError):
         engine.plan_selective_revert(cp.id, ["../outside.txt"])
+
+    # Protected file is refused by the policy itself
+    with pytest.raises(SecurityViolationError):
+        engine.plan_selective_revert(cp.id, [".env"])
+
+
+def test_selective_revert_works_with_security_policy(temp_workspace):
+    policy = SecurityPolicy(allowed_root=temp_workspace)
+    session = RollbackSession(root_dir=str(temp_workspace), security_policy=policy)
+
+    f = temp_workspace / "safe.txt"
+    f.write_text("v1\n")
+    cp = session.checkpoint(label="c1")
+    f.write_text("v2\n")
+
+    res = session.revert_file(cp.id, "./safe.txt")
+    assert res["files_affected"] == {"safe.txt": "restore"}
+    assert f.read_text() == "v1\n"
+
+
+def test_selective_rejects_traversal_without_policy(temp_workspace):
+    session = RollbackSession(root_dir=str(temp_workspace))
+    (temp_workspace / "a.txt").write_text("a\n")
+    cp = session.checkpoint(label="c1")
+    with pytest.raises(SelectiveRevertError):
+        session.revert_file(cp.id, "sub/../../outside.txt")
+
+
+def test_selective_rejects_symlink_escape(temp_workspace, tmp_path_factory):
+    outside = tmp_path_factory.mktemp("outside")
+    (outside / "victim.txt").write_text("keep me\n")
+    session = RollbackSession(root_dir=str(temp_workspace))
+    (temp_workspace / "victim.txt").write_text("v1\n")
+    cp = session.checkpoint(label="c1")
+    (temp_workspace / "victim.txt").unlink()
+    (temp_workspace / "victim.txt").symlink_to(outside / "victim.txt")
+
+    with pytest.raises(SelectiveRevertError):
+        session.revert_file(cp.id, "victim.txt")
+    assert (outside / "victim.txt").read_text() == "keep me\n"
+
+
+def test_selective_ignores_backup_path_outside_journal(temp_workspace, tmp_path_factory):
+    import json
+
+    secret = tmp_path_factory.mktemp("secrets") / "secret.txt"
+    secret.write_text("TOP SECRET\n")
+    session = RollbackSession(root_dir=str(temp_workspace))
+    f = temp_workspace / "notes.txt"
+    f.write_text("v1\n")
+    cp = session.checkpoint(label="c1")
+
+    cp_file = session.checkpoints_dir / f"{cp.id}.json"
+    data = json.loads(cp_file.read_text())
+    data["files"]["notes.txt"]["backup_path"] = str(secret)
+    cp_file.write_text(json.dumps(data))
+    f.write_text("v2\n")
+
+    session.revert_file(cp.id, "notes.txt")
+    assert f.read_text() == "v1\n"

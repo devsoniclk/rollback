@@ -88,16 +88,26 @@ class SelectiveRevertEngine:
         self.session = session
 
     def _resolve_blob_path(self, state: Any) -> Optional[Path]:
-        if getattr(state, "backup_path", None) and Path(state.backup_path).exists():
-            return Path(state.backup_path)
+        # Look the blob up by digest inside this session's journal. The stored
+        # backup_path is an absolute path from whichever machine took the
+        # checkpoint, so it is only accepted when it points into blobs_dir.
         sha = getattr(state, "sha256", None)
-        if sha:
+        if sha and "/" not in sha and "\\" not in sha and ".." not in sha:
             p1 = self.session.blobs_dir / sha[:2] / sha
-            if p1.exists():
+            if p1.is_file():
                 return p1
             p2 = self.session.blobs_dir / sha
-            if p2.exists():
+            if p2.is_file():
                 return p2
+        backup = getattr(state, "backup_path", None)
+        if backup:
+            bp = Path(backup)
+            try:
+                bp.resolve().relative_to(self.session.blobs_dir.resolve())
+            except ValueError:
+                return None
+            if bp.is_file():
+                return bp
         return None
 
     def _normalize_path(self, file_path: Union[str, Path]) -> str:
@@ -110,8 +120,20 @@ class SelectiveRevertEngine:
         else:
             rel = p
         rel_str = str(rel).replace("\\", "/")
+        parts = [part for part in rel_str.split("/") if part not in ("", ".")]
+        if not parts or ".." in parts:
+            raise SelectiveRevertError(
+                f"Path '{file_path}' does not name a file inside workspace root '{self.session.root}'."
+            )
+        rel_str = "/".join(parts)
+        try:
+            (self.session.root / rel_str).resolve().relative_to(self.session.root)
+        except ValueError:
+            raise SelectiveRevertError(
+                f"Path '{file_path}' resolves outside workspace root '{self.session.root}' (symlink)."
+            )
         if self.session.security_policy:
-            self.session.security_policy.validate_path(self.session.root / rel_str, self.session.root)
+            self.session.security_policy.validate_target_path(self.session.root / rel_str)
         return rel_str
 
     def plan_selective_revert(
