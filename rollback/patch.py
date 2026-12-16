@@ -3,10 +3,11 @@ from __future__ import annotations
 import re
 import time
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Dict, List, Optional, Tuple, TYPE_CHECKING
 
 from .diff import compute_diff
+from .security import SecurityViolationError
 
 if TYPE_CHECKING:
     from .core import RollbackSession
@@ -124,6 +125,35 @@ def _apply_hunks_to_lines(lines: List[str], hunks: List[List[str]]) -> Tuple[Lis
     return res, True, ""
 
 
+def _resolve_patch_target(session: RollbackSession, rel_path: str) -> Path:
+    """
+    Maps a path named in a patch header to a file inside the workspace root.
+    Patch text usually comes from an agent, so '../' segments, absolute paths and
+    symlinks that lead outside the root are rejected, and the session's security
+    policy (protected files such as .env) is enforced.
+    """
+    posix = PurePosixPath(rel_path)
+    native = Path(rel_path)
+    if (
+        not rel_path
+        or posix.is_absolute()
+        or native.is_absolute()
+        or ".." in posix.parts
+        or ".." in native.parts
+    ):
+        raise SecurityViolationError(f"Unsafe path in patch header: '{rel_path}'")
+    target = session.root / native
+    try:
+        target.resolve().relative_to(session.root)
+    except ValueError:
+        raise SecurityViolationError(
+            f"Patch target '{rel_path}' resolves outside workspace root '{session.root}'"
+        )
+    if session.security_policy:
+        session.security_policy.validate_target_path(target)
+    return target
+
+
 def apply_patch(
     session: RollbackSession,
     patch_content_or_path: str | Path,
@@ -179,12 +209,36 @@ def apply_patch(
             message="No valid unified diff hunks found in patch.",
         )
 
+    # A 'diff --git' header without hunks (rename, mode change, binary diff) has
+    # nothing to apply; staging it would rewrite or create the file needlessly.
+    file_patches = {k: v for k, v in file_patches.items() if v}
+    if not file_patches:
+        return PatchApplyResult(
+            status="failed",
+            message="No valid unified diff hunks found in patch.",
+        )
+
+    # Validate every target before reading or writing anything.
+    targets: Dict[str, Path] = {}
+    rejected: List[Dict[str, Any]] = []
+    for rel_path in file_patches:
+        try:
+            targets[rel_path] = _resolve_patch_target(session, rel_path)
+        except SecurityViolationError as exc:
+            rejected.append({"file": rel_path, "error": str(exc)})
+    if rejected:
+        return PatchApplyResult(
+            status="failed",
+            failed_hunks=rejected,
+            message=f"Patch rejected: {len(rejected)} file path(s) violate workspace containment.",
+        )
+
     files_affected: List[str] = []
     failed_hunks: List[Dict[str, Any]] = []
     staged_contents: Dict[str, List[str]] = {}
 
     for rel_path, hunks in file_patches.items():
-        file_path = session.root / rel_path
+        file_path = targets[rel_path]
         orig_lines: List[str] = []
         if file_path.exists():
             with open(file_path, "r", encoding="utf-8", errors="replace") as f:
@@ -217,7 +271,7 @@ def apply_patch(
 
     # Apply staged contents to disk
     for rel_path, lines in staged_contents.items():
-        dest = session.root / rel_path
+        dest = targets[rel_path]
         dest.parent.mkdir(parents=True, exist_ok=True)
         with open(dest, "w", encoding="utf-8") as f:
             f.writelines(lines)
