@@ -55,3 +55,84 @@ def test_export_patch_to_file(tmp_path: Path):
     res = export_patch(session, cp1.id, cp2.id, output_file=out_patch)
     assert out_patch.exists()
     assert out_patch.read_text() == res
+
+
+def _new_file_patch(rel_path: str, body: str = "pwned") -> str:
+    return (
+        f"diff --git a/{rel_path} b/{rel_path}\n"
+        "--- /dev/null\n"
+        f"+++ b/{rel_path}\n"
+        "@@ -0,0 +1 @@\n"
+        f"+{body}\n"
+    )
+
+
+def test_apply_patch_rejects_parent_traversal(tmp_path: Path):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    session = RollbackSession(root_dir=str(ws))
+
+    res = apply_patch(session, _new_file_patch("../escaped.txt"))
+    assert res.status == "failed"
+    assert res.failed_hunks and res.failed_hunks[0]["file"] == "../escaped.txt"
+    assert not (tmp_path / "escaped.txt").exists()
+    assert session.history == []  # nothing applied, no checkpoints taken
+
+
+def test_apply_patch_rejects_absolute_path(tmp_path: Path):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    session = RollbackSession(root_dir=str(ws))
+    target = tmp_path / "abs.txt"
+
+    patch = f"--- /dev/null\n+++ {target}\n@@ -0,0 +1 @@\n+pwned\n"
+    res = apply_patch(session, patch)
+    assert res.status == "failed"
+    assert not target.exists()
+
+
+def test_apply_patch_rejects_symlink_escape(tmp_path: Path):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (ws / "link").symlink_to(outside, target_is_directory=True)
+    session = RollbackSession(root_dir=str(ws))
+
+    res = apply_patch(session, _new_file_patch("link/evil.txt"))
+    assert res.status == "failed"
+    assert not (outside / "evil.txt").exists()
+
+
+def test_apply_patch_honours_security_policy(tmp_path: Path):
+    from rollback.security import SecurityPolicy
+
+    session = RollbackSession(
+        root_dir=str(tmp_path), security_policy=SecurityPolicy(allowed_root=tmp_path)
+    )
+    res = apply_patch(session, _new_file_patch(".env", "SECRET=overwritten"))
+    assert res.status == "failed"
+    assert not (tmp_path / ".env").exists()
+
+
+def test_apply_patch_header_without_hunks_leaves_file_alone(tmp_path: Path):
+    session = RollbackSession(root_dir=str(tmp_path))
+    blob = tmp_path / "image.bin"
+    blob.write_bytes(b"\x89PNG\r\n\x1a\n\xff\xfe")
+    (tmp_path / "a.txt").write_text("one\n")
+
+    patch = (
+        "diff --git a/image.bin b/image.bin\n"
+        "Binary files a/image.bin and b/image.bin differ\n"
+        "diff --git a/a.txt b/a.txt\n"
+        "--- a/a.txt\n"
+        "+++ b/a.txt\n"
+        "@@ -1 +1 @@\n"
+        "-one\n"
+        "+two\n"
+    )
+    res = apply_patch(session, patch)
+    assert res.status == "applied"
+    assert res.files_affected == ["a.txt"]
+    assert blob.read_bytes() == b"\x89PNG\r\n\x1a\n\xff\xfe"
+    assert (tmp_path / "a.txt").read_text() == "two\n"
