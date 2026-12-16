@@ -32,6 +32,21 @@ class RollbackMCPServer:
         self._guarded_sessions: Dict[str, ConsensusGuardedSession] = {}
         self._mvcc_manager: Optional[MVCCManager] = None
 
+    def _workspace_file(self, path_str: Any, purpose: str) -> Path:
+        """Resolves a file path an agent gave us and keeps it inside the workspace.
+
+        Relative paths are taken from the workspace root, not the server's
+        working directory. Paths outside the root, symlink escapes and
+        protected files (keys, .env files) are refused.
+        """
+        if not isinstance(path_str, str) or not path_str.strip():
+            raise ValueError(f"'{purpose}' must be a non-empty path.")
+        policy = self.session.security_policy or SecurityPolicy(allowed_root=self.session.root)
+        try:
+            return policy.validate_target_path(path_str)
+        except SecurityViolationError as e:
+            raise ValueError(f"Refusing {purpose} '{path_str}': {e}") from e
+
     def get_tool_definitions(self) -> List[Dict[str, Any]]:
         return [
             {
@@ -151,7 +166,7 @@ class RollbackMCPServer:
                     "properties": {
                         "output_file": {
                             "type": "string",
-                            "description": "Path to write the standalone HTML report (e.g. 'report.html').",
+                            "description": "Path inside the workspace to write the standalone HTML report (e.g. 'report.html'). Relative paths start at the workspace root.",
                             "default": "rollback_dossier.html",
                         },
                     },
@@ -205,7 +220,7 @@ class RollbackMCPServer:
                         },
                         "patch_file": {
                             "type": "string",
-                            "description": "Patch file path for export target or apply source.",
+                            "description": "Patch file path inside the workspace, for export target or apply source. Relative paths start at the workspace root.",
                         },
                         "dry_run": {
                             "type": "boolean",
@@ -722,7 +737,7 @@ class RollbackMCPServer:
             }, indent=2)
 
         elif name == "rollback_report":
-            out_file = args.get("output_file", "rollback_dossier.html")
+            out_file = self._workspace_file(args.get("output_file", "rollback_dossier.html"), "output_file")
             render_html_report(self.session, output_path=out_file)
             return json.dumps({
                 "status": "success",
@@ -745,8 +760,9 @@ class RollbackMCPServer:
                 from_id = args.get("from_checkpoint", "HEAD")
                 to_id = args.get("to_checkpoint")
                 patch_file = args.get("patch_file")
+                out_path = self._workspace_file(patch_file, "patch_file") if patch_file else None
                 patch_text = export_patch(
-                    self.session, from_id, to_checkpoint=to_id, output_file=patch_file
+                    self.session, from_id, to_checkpoint=to_id, output_file=out_path
                 )
                 return json.dumps({
                     "status": "success",
@@ -758,9 +774,16 @@ class RollbackMCPServer:
                     "patch_preview": patch_text[:1000],
                 }, indent=2)
             elif action == "apply":
-                patch_src = args.get("patch_content") or args.get("patch_file")
+                patch_src = args.get("patch_content")
+                if not patch_src and args.get("patch_file"):
+                    src_path = self._workspace_file(args["patch_file"], "patch_file")
+                    if not src_path.is_file():
+                        raise ValueError(f"Patch file '{args['patch_file']}' does not exist in the workspace.")
+                    patch_src = src_path.read_text(encoding="utf-8", errors="replace")
                 if not patch_src:
                     raise ValueError("Either 'patch_content' or 'patch_file' must be provided.")
+                if "\n" not in patch_src:
+                    raise ValueError("'patch_content' must be unified diff text, not a file name.")
                 dry_run = args.get("dry_run", False)
                 res = apply_patch(self.session, patch_src, dry_run=dry_run)
                 return json.dumps(res.to_dict(), indent=2)
@@ -826,6 +849,8 @@ class RollbackMCPServer:
             deletes = args.get("deletes") or []
             validate_first = bool(args.get("validate_first", True))
             sandbox = self.session.speculative_sandbox()
+            for path in list(writes) + list(deletes):
+                self._workspace_file(path, "sandbox path")
             for path, content in writes.items():
                 sandbox.write_file(path, content)
             for path in deletes:
@@ -982,6 +1007,8 @@ class RollbackMCPServer:
             writes = args.get("writes", {})
             if self._mvcc_manager is None:
                 self._mvcc_manager = MVCCManager(self.root_dir)
+            for path in list(reads) + list(writes):
+                self._workspace_file(path, "transaction path")
             tx_id = self._mvcc_manager.begin_transaction(agent_id=agent_id)
             for r in reads:
                 self._mvcc_manager.record_read(tx_id, r)

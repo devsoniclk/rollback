@@ -69,8 +69,22 @@ class MVCCManager:
         }
         return tx_id
 
+    def _check_path(self, relative_path: str) -> str:
+        """Rejects paths that would leave the transaction's root directory."""
+        p = Path(relative_path)
+        parts = [part for part in p.as_posix().split("/") if part not in ("", ".")]
+        if p.is_absolute() or not parts or ".." in parts:
+            raise ValueError(f"Path '{relative_path}' does not name a file inside '{self.root_dir}'")
+        norm = "/".join(parts)
+        try:
+            (self.root_dir / norm).resolve().relative_to(self.root_dir)
+        except ValueError:
+            raise ValueError(f"Path '{relative_path}' resolves outside '{self.root_dir}' (symlink)")
+        return norm
+
     def record_read(self, tx_id: str, relative_path: str) -> str:
         """Records a path read in the transaction's read set."""
+        relative_path = self._check_path(relative_path)
         tx = self._get_tx(tx_id)
         fpath = self.root_dir / relative_path
         current_hash = self._hash_file(fpath)
@@ -79,6 +93,7 @@ class MVCCManager:
 
     def stage_write(self, tx_id: str, relative_path: str, content: Union[str, bytes]) -> None:
         """Stages a file modification within the transaction buffer."""
+        relative_path = self._check_path(relative_path)
         tx = self._get_tx(tx_id)
         data = content.encode("utf-8") if isinstance(content, str) else content
         tx["write_set"][relative_path] = data

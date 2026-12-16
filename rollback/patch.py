@@ -163,8 +163,11 @@ def apply_patch(
     """
     Applies a unified patch to the live workspace files with atomic pre-patch checkpointing.
     """
+    # A patch always spans several lines, so text with a newline is content,
+    # never a file name. This stops patch text from being read as a path.
+    is_path = isinstance(patch_content_or_path, Path) or "\n" not in str(patch_content_or_path)
     p_path = Path(patch_content_or_path)
-    if p_path.exists() and p_path.is_file():
+    if is_path and p_path.is_file():
         patch_text = p_path.read_text(encoding="utf-8", errors="replace")
     else:
         patch_text = str(patch_content_or_path)
