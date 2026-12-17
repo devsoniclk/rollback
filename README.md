@@ -24,7 +24,7 @@ Autonomous AI coding agents (Claude Code, OpenBot, Cursor, Codex, AutoGPT, Devin
 - **Multi-Agent Workspace Lease & Concurrency Coordinator (`WorkspaceLeaseManager`)**: File-level shared (read) and exclusive (write) leases with TTLs, heartbeat renewal, and conflict detection preventing overlapping edits across agent swarms.
 - **Workspace Security Containment**: Defends against path traversal attacks (`../`), symlink directory escapes, and unauthorized edits to sensitive files (`.env`, `*.key`, `*.pem`, `id_rsa*`).
 - **Precision Selective Revert & Cherry-Pick**: Revert individual target files to prior checkpoints or import files across branches without rolling back the whole workspace.
-- **Code Syntax & Structural Integrity Gate**: Built-in multi-language AST/parser linters (Python AST, JSON, YAML, TOML, JS/TS bracket balancing, Markdown fences) protecting checkpoints from broken code.
+- **Code Syntax & Structural Integrity Gate**: Built-in multi-language AST/parser linters (Python AST, JSON, YAML via PyYAML when installed, TOML via `tomllib` on Python 3.11+, JS/TS bracket balancing, Markdown fences; zero-dependency fallbacks otherwise) protecting checkpoints from broken code.
 - **Continuous Workspace Sentinel & Drift Watchdog**: High-frequency dirty status detection, byte-level delta auditing, drift ratio scoring, and proactive auto-checkpointing.
 - **3-Way DAG Branch Merging**: Merge diverging hypothesis branches with automatic Lowest Common Ancestor (LCA) detection and deterministic conflict markers (`<<<<<<< HEAD`).
 - **Git Bidirectional Bridge**: Export micro-checkpoints to real Git commits with co-author trailers, and import Git history into rollback tagged checkpoints.
