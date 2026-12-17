@@ -32,7 +32,7 @@ from .invariants import (
     InvariantViolation,
     InvariantViolationError,
 )
-from .lease import LeaseConflictError, WorkspaceLease, WorkspaceLeaseManager
+from .lease import LeaseConflictError, LeaseStoreError, WorkspaceLease, WorkspaceLeaseManager
 from .mcp_server import RollbackMCPServer
 from .merge import MergeConflictError, MergeEngine, MergeResult
 from .middleware import async_transactional_step, transactional_step, transactional_tool
@@ -102,6 +102,7 @@ __all__ = [
     "WorkspaceLeaseManager",
     "WorkspaceLease",
     "LeaseConflictError",
+    "LeaseStoreError",
     "InvariantGate",
     "InvariantRule",
     "InvariantType",
