@@ -12,7 +12,7 @@ pre/post-action invariant assertion gate, ephemeral shadow clones & hypothesis e
 interactive timeline DAG visualizer, content-addressed chunk deduplication CAS store, consensus-guarded BFT atomic commits, and multi-agent optimistic concurrency control (OCC).
 """
 
-from .cas import CASStore, DeduplicationReport
+from .cas import CASCorruptionError, CASStore, DeduplicationReport
 from .core import Checkpoint, RevertPlan, RollbackSession, create_session
 from .diff import DiffSummary, FileDelta, compute_diff
 from .git_bridge import GitBridge, GitSyncStatus
@@ -114,6 +114,7 @@ __all__ = [
     "TimelineGraph",
     "TimelineNode",
     "CASStore",
+    "CASCorruptionError",
     "DeduplicationReport",
     "transactional_tool",
     "transactional_step",

@@ -193,6 +193,7 @@ def main() -> None:
     p_cas = subparsers.add_parser("cas", help="Query and maintain Content-Addressed Storage (CAS) deduplication.")
     p_cas.add_argument("--stats", action="store_true", help="Show deduplication and compression statistics.")
     p_cas.add_argument("--gc", action="store_true", help="Garbage collect unreferenced CAS objects.")
+    p_cas.add_argument("--verify", action="store_true", help="Check every stored object against its hash; exits 1 if any are corrupt.")
     p_cas.add_argument("--json", action="store_true", help="Output in JSON format.")
     p_cas.add_argument("--root", default=".", help="Root directory path.")
 
@@ -695,6 +696,17 @@ def main() -> None:
         import json
         cas = session.cas_store
         try:
+            if args.verify:
+                bad = cas.verify()
+                if args.json:
+                    print(json.dumps({"corrupt_objects": bad, "ok": not bad}, indent=2))
+                elif bad:
+                    print(f"{len(bad)} corrupt CAS object(s):")
+                    for h in bad:
+                        print(f"  {h}")
+                else:
+                    print("All CAS objects match their hashes.")
+                sys.exit(1 if bad else 0)
             stats = cas.get_stats()
             if args.json:
                 print(json.dumps(stats.to_dict(), indent=2))
