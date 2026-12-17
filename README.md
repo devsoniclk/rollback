@@ -420,6 +420,11 @@ Or via CLI:
 rollback cas --stats
 ```
 
+Every read checks the object against its SHA-256 name and raises `CASCorruptionError` if it doesn't match. To check the whole store:
+```bash
+rollback cas --verify   # exits 1 and lists any corrupt objects
+```
+
 ---
 
 ## 8. CLI Usage
