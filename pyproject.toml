@@ -40,3 +40,6 @@ rollback = "rollback.cli:main"
 Homepage = "https://github.com/devsoniclk/rollback"
 Repository = "https://github.com/devsoniclk/rollback.git"
 Issues = "https://github.com/devsoniclk/rollback/issues"
+
+[tool.setuptools.package-data]
+rollback = ["py.typed"]
