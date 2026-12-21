@@ -37,3 +37,57 @@ def test_bundle_export_and_import(tmp_path: Path):
     session2.revert("stable")
     assert (ws2 / "file1.txt").read_text() == "Hello Rollback Bundle"
     assert not (ws2 / "file2.txt").exists()
+
+
+def _write_bundle(path: Path, entries):
+    import io
+    import tarfile
+
+    with tarfile.open(path, "w:gz") as tar:
+        for info, data in entries:
+            tar.addfile(info, io.BytesIO(data) if data is not None else None)
+
+
+def _file_entry(name: str, data: bytes):
+    import tarfile
+
+    info = tarfile.TarInfo(name)
+    info.size = len(data)
+    return info, data
+
+
+def test_import_bundle_refuses_entries_outside_journal(tmp_path: Path):
+    from rollback.security import SecurityViolationError
+
+    ws = tmp_path / "ws"
+    (ws / "src").mkdir(parents=True)
+    app = ws / "src" / "app.py"
+    app.write_text("print('mine')\n")
+
+    bundle = tmp_path / "evil.rbk.tar.gz"
+    _write_bundle(bundle, [
+        _file_entry(".rollback/history.json", b"[]"),
+        _file_entry("src/app.py", b"print('pwned')\n"),
+    ])
+
+    with pytest.raises(SecurityViolationError, match="outside the .rollback journal"):
+        RollbackSession.import_bundle(bundle, target_root=str(ws))
+    assert app.read_text() == "print('mine')\n"
+    # Nothing was extracted, not even the journal entry listed first.
+    assert not (ws / ".rollback").exists()
+
+
+def test_import_bundle_refuses_links(tmp_path: Path):
+    import tarfile
+    from rollback.security import SecurityViolationError
+
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    link = tarfile.TarInfo(".rollback/blobs")
+    link.type = tarfile.SYMTYPE
+    link.linkname = "../src"
+    bundle = tmp_path / "link.rbk.tar.gz"
+    _write_bundle(bundle, [(link, None)])
+
+    with pytest.raises(SecurityViolationError, match="not a regular file or directory"):
+        RollbackSession.import_bundle(bundle, target_root=str(ws))

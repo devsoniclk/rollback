@@ -590,12 +590,26 @@ class RollbackSession:
         dest_journal = dest_root / ".rollback"
 
         with tarfile.open(arch_p, "r:gz") as tar:
-            for member in tar.getmembers():
+            members = tar.getmembers()
+            # Check every entry before extracting anything. A bundle only ever holds
+            # the .rollback journal as plain files and directories; anything else
+            # (workspace files, links, devices) could overwrite files in target_root.
+            for member in members:
+                parts = [p for p in PurePosixPath(member.name).parts if p != "."]
+                if not parts or parts[0] != ".rollback":
+                    raise SecurityViolationError(
+                        f"Bundle entry '{member.name}' is outside the .rollback journal"
+                    )
+                if not (member.isfile() or member.isdir()):
+                    raise SecurityViolationError(
+                        f"Bundle entry '{member.name}' is not a regular file or directory"
+                    )
                 target_path = (dest_root / member.name).resolve()
                 try:
-                    target_path.relative_to(dest_root)
+                    target_path.relative_to(dest_journal)
                 except ValueError:
                     raise SecurityViolationError(f"Malicious tar entry detected outside root: {member.name}")
+            for member in members:
                 if hasattr(tarfile, "data_filter"):
                     tar.extract(member, path=dest_root, filter="data")
                 else:
