@@ -159,6 +159,11 @@ class SelectiveRevertEngine:
             curr = current_states.get(rel_path)
             target_state = cp.files.get(rel_path)
 
+            if target_state is None and cp.partial:
+                raise SelectiveRevertError(
+                    f"Checkpoint '{cid}' only recorded some files and has no state for '{rel_path}'."
+                )
+
             if target_state is None or not target_state.exists:
                 # File did not exist at the target checkpoint
                 if curr and curr.exists:
