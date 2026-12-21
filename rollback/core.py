@@ -257,8 +257,10 @@ class RollbackSession:
 
         return cp
 
+    _HEAD_ANCESTOR_RE = re.compile(r"HEAD~(\d*)", re.IGNORECASE)
+
     def resolve_checkpoint_id(self, target: str) -> str:
-        """Resolves a checkpoint identifier from an exact ID, tag, branch, or HEAD alias."""
+        """Resolves a checkpoint identifier from an exact ID, tag, branch, HEAD or HEAD~N."""
         if target.upper() == "HEAD":
             if not self.history:
                 raise ValueError("No checkpoints exist in history.")
@@ -274,6 +276,19 @@ class RollbackSession:
 
         if target in self.branches:
             return self.branches[target]
+
+        ancestor = self._HEAD_ANCESTOR_RE.fullmatch(target)
+        if ancestor:
+            steps = int(ancestor.group(1) or 1)
+            cid = self.resolve_checkpoint_id("HEAD")
+            for _ in range(steps):
+                cp = self.get_checkpoint(cid) if cid in self.history else None
+                if cp is None or cp.parent_id not in self.history:
+                    raise ValueError(
+                        f"'{target}' goes back further than the checkpoint history."
+                    )
+                cid = cp.parent_id
+            return cid
 
         if target in self.history:
             return target

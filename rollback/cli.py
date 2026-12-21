@@ -99,7 +99,7 @@ def main() -> None:
 
     # Patch Export
     p_patch = subparsers.add_parser("patch", help="Export unified diff patch between checkpoints.")
-    p_patch.add_argument("from_checkpoint", help="Baseline checkpoint ID, tag, or 'HEAD'.")
+    p_patch.add_argument("from_checkpoint", help="Baseline checkpoint ID, tag, 'HEAD' or 'HEAD~N'.")
     p_patch.add_argument("to_checkpoint", nargs="?", default=None, help="Target checkpoint ID or live workspace.")
     p_patch.add_argument("-o", "--output", default=None, help="Output file path (prints to stdout if omitted).")
     p_patch.add_argument("--root", default=".", help="Root directory path.")
