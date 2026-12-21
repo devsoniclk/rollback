@@ -469,6 +469,10 @@ class RollbackSession:
         actions = self.revert(target_cid)
         self.history = self.history[: target_idx + 1]
         self._save_history()
+        # Move the branch tip back too, otherwise the next checkpoint would be
+        # parented to a checkpoint that was just dropped from history.
+        self.branches[self.current_branch] = target_cid
+        self._save_branches()
         return actions
 
     def tag(self, checkpoint_id: str, tag_name: str) -> None:
