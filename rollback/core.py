@@ -285,8 +285,7 @@ class RollbackSession:
         )
 
         cp_file = self.checkpoints_dir / f"{cid}.json"
-        with open(cp_file, "w") as f:
-            json.dump(asdict(cp), f, indent=2)
+        _write_json_atomic(cp_file, asdict(cp), indent=2)
 
         self.history.append(cid)
         self.branches[self.current_branch] = cid
@@ -721,8 +720,7 @@ class RollbackSession:
 
     def _save_history(self) -> None:
         hist_path = self.journal_dir / "history.json"
-        with open(hist_path, "w") as f:
-            json.dump(self.history, f)
+        _write_json_atomic(hist_path, self.history)
 
     def to_html(
         self,
@@ -933,8 +931,7 @@ class RollbackSession:
 
     def _save_tags(self) -> None:
         tags_path = self.journal_dir / "tags.json"
-        with open(tags_path, "w") as f:
-            json.dump(self.tags, f)
+        _write_json_atomic(tags_path, self.tags)
 
     def _load_tags(self) -> None:
         tags_path = self.journal_dir / "tags.json"
@@ -948,8 +945,7 @@ class RollbackSession:
             "current": self.current_branch,
             "branches": self.branches,
         }
-        with open(branch_path, "w") as f:
-            json.dump(payload, f)
+        _write_json_atomic(branch_path, payload)
 
     def _load_branches(self) -> None:
         branch_path = self.journal_dir / "branches.json"
@@ -961,6 +957,24 @@ class RollbackSession:
                     self.branches = data.get("branches", {})
             except Exception:
                 pass
+
+
+def _write_json_atomic(path: Path, data: Any, indent: Optional[int] = None) -> None:
+    """Writes JSON to a temporary file and renames it over ``path``.
+
+    Journal files are rewritten on every checkpoint; writing them in place means a
+    crash or Ctrl+C mid write leaves truncated JSON that the next session cannot
+    load. A rename either keeps the old file or installs the complete new one.
+    """
+    path = Path(path)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        with open(tmp, "w") as f:
+            json.dump(data, f, indent=indent)
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def create_session(root_dir: str = ".", security_policy: Optional[SecurityPolicy] = None) -> RollbackSession:
