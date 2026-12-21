@@ -90,3 +90,24 @@ def test_sandbox_context_manager_discard_on_error():
 
         # Nothing should have hit disk
         assert not (Path(tmpdir) / "temp.py").exists()
+
+
+def test_sandbox_honours_session_security_policy(tmp_path):
+    from rollback.security import SecurityPolicy, SecurityViolationError
+
+    secret = tmp_path / ".env"
+    secret.write_text("TOKEN=real\n")
+    session = RollbackSession(str(tmp_path), security_policy=SecurityPolicy(allowed_root=tmp_path))
+    sandbox = session.speculative_sandbox()
+
+    with pytest.raises(SecurityViolationError):
+        sandbox.write_file(".env", "TOKEN=stolen\n")
+    with pytest.raises(SecurityViolationError):
+        sandbox.read_file(".env")
+    with pytest.raises(SecurityViolationError):
+        sandbox.delete_file("deploy/server.pem")
+
+    sandbox.write_file("app.py", "x = 1\n")
+    sandbox.commit(create_checkpoint=False)
+    assert (tmp_path / "app.py").read_text() == "x = 1\n"
+    assert secret.read_text() == "TOKEN=real\n"

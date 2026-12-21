@@ -65,6 +65,11 @@ class SpeculativeSandbox:
             (root / norm).resolve().relative_to(root)
         except ValueError:
             raise ValueError(f"Path '{rel_path}' resolves outside the workspace '{root}' (symlink)")
+        policy = getattr(self.session, "security_policy", None)
+        if policy is not None:
+            # Same rules as every other mutating API: protected files such as .env
+            # or private keys cannot be staged, read or committed through the overlay.
+            policy.validate_target_path(root / norm)
         return norm
 
     def write_file(self, rel_path: Union[str, Path], content: Union[str, bytes]) -> None:
