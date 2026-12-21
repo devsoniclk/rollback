@@ -262,6 +262,11 @@ class RollbackSession:
         if target.upper() == "HEAD":
             if not self.history:
                 raise ValueError("No checkpoints exist in history.")
+            # HEAD is the tip of the branch that is checked out, not whichever
+            # checkpoint was created last on any branch.
+            branch_head = self.branches.get(self.current_branch)
+            if branch_head in self.history:
+                return branch_head
             return self.history[-1]
 
         if target in self.tags:
