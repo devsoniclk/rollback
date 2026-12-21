@@ -313,6 +313,13 @@ class RollbackSession:
         """Returns the active timeline branch."""
         return getattr(self, "current_branch", "main") or "main"
 
+    @staticmethod
+    def _permissions_differ(current: FileState, recorded: FileState) -> bool:
+        """True when a file's permission bits changed since it was recorded."""
+        if current.mode is None or recorded.mode is None:
+            return False
+        return (current.mode & 0o7777) != (recorded.mode & 0o7777)
+
     def plan_revert(self, checkpoint_id: str = "HEAD") -> RevertPlan:
         """Generates a dry-run plan of operations required to revert without modifying disk."""
         cid = self.resolve_checkpoint_id(checkpoint_id)
@@ -335,7 +342,7 @@ class RollbackSession:
             elif not curr or not curr.exists:
                 files_to_resurrect.append(rel_path)
                 total_bytes += state.size
-            elif curr.sha256 != state.sha256:
+            elif curr.sha256 != state.sha256 or self._permissions_differ(curr, state):
                 files_to_restore.append(rel_path)
                 total_bytes += state.size
 
@@ -395,7 +402,12 @@ class RollbackSession:
                 continue
 
             curr = current_states.get(rel_path)
-            if curr and curr.exists and curr.sha256 == state.sha256:
+            if (
+                curr
+                and curr.exists
+                and curr.sha256 == state.sha256
+                and not self._permissions_differ(curr, state)
+            ):
                 continue
 
             blob = self._blob_path_for(state)
