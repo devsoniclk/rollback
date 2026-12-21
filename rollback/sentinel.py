@@ -81,7 +81,7 @@ class WorkspaceSentinel:
         """
         Inspects the live workspace against the HEAD checkpoint without modifying state.
         """
-        head_id = self.session.history[-1] if self.session.history else None
+        head_id = self.session.resolve_checkpoint_id("HEAD") if self.session.history else None
         head_cp = self.session.get_checkpoint(head_id) if head_id else None
 
         current_states = self.session.scan_workspace()

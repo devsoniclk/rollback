@@ -254,7 +254,7 @@ def main() -> None:
         if not session.history:
             print("No checkpoints found to revert to.")
             sys.exit(1)
-        target = args.identifier or session.history[-1]
+        target = args.identifier or session.resolve_checkpoint_id("HEAD")
         try:
             if args.dry_run:
                 plan = session.revert(target, dry_run=True)
