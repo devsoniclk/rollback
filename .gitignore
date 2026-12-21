@@ -40,3 +40,7 @@ htmlcov/
 sample_workspace/
 .DS_Store
 uv.lock
+
+# Local environment files
+.env
+.env.*
