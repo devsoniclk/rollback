@@ -43,12 +43,18 @@ class SecurityPolicy:
         self.allowed_root = Path(self.allowed_root).resolve()
 
     def is_protected(self, rel_path: str) -> bool:
-        """Checks whether a relative path matches any sensitive file patterns."""
+        """Checks whether a relative path matches any sensitive file patterns.
+
+        Matching ignores case: on case-insensitive filesystems (the macOS and
+        Windows defaults) ``.ENV`` or ``Server.PEM`` open the same file as the
+        lower-case name, so a case-sensitive match would let them slip through.
+        """
         p = Path(rel_path)
-        name = p.name
-        as_posix = p.as_posix()
+        name = p.name.lower()
+        as_posix = p.as_posix().lower()
         for pat in self.protected_patterns:
-            if fnmatch.fnmatch(name, pat) or fnmatch.fnmatch(as_posix, pat):
+            pat = pat.lower()
+            if fnmatch.fnmatchcase(name, pat) or fnmatch.fnmatchcase(as_posix, pat):
                 return True
         return False
 
