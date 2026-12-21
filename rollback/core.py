@@ -226,6 +226,13 @@ class RollbackSession:
             )
         return target
 
+    def _resolves_inside_root(self, path: Path) -> bool:
+        try:
+            path.resolve().relative_to(self.root)
+        except (ValueError, OSError, RuntimeError):
+            return False
+        return True
+
     def scan_workspace(self, target_files: Optional[List[str]] = None) -> Dict[str, FileState]:
         """Scans workspace or target files and records current state."""
         states: Dict[str, FileState] = {}
@@ -253,6 +260,10 @@ class RollbackSession:
             dirs[:] = [d for d in dirs if d not in self.ignores]
             for file in files:
                 p = Path(root) / file
+                if p.is_symlink() and not self._resolves_inside_root(p):
+                    # Never copy a file from outside the workspace into the journal
+                    # (and from there into exported bundles) through a symlink.
+                    continue
                 try:
                     rel = p.relative_to(self.root).as_posix()
                 except ValueError:
