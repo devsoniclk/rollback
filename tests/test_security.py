@@ -40,3 +40,17 @@ def test_session_with_security_policy_blocks_traversal(tmp_path: Path):
 
     with pytest.raises(SecurityViolationError):
         session.scan_workspace(target_files=["../../etc/passwd"])
+
+
+@pytest.mark.parametrize("name", [".ENV", ".Env.local", "Server.PEM", "ID_RSA", "deploy/Prod.KEY", "AWS_Credentials.json"])
+def test_protected_patterns_ignore_case(tmp_path: Path, name: str):
+    policy = SecurityPolicy(allowed_root=tmp_path)
+    assert policy.is_protected(name)
+    with pytest.raises(SecurityViolationError, match="matches protected sensitive pattern"):
+        policy.validate_target_path(name)
+
+
+def test_unprotected_names_still_allowed(tmp_path: Path):
+    policy = SecurityPolicy(allowed_root=tmp_path)
+    for name in ("README.md", "environment.py", "keys.py"):
+        assert not policy.is_protected(name)
