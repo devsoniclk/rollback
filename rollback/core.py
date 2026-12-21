@@ -449,6 +449,7 @@ class RollbackSession:
                     self.security_policy.validate_target_path(target_file)
                 removals.append((rel_path, target_file))
 
+        blocking_dirs: List[Tuple[str, Path]] = []
         for rel_path, state in cp.files.items():
             target_file = self._safe_workspace_path(rel_path)
             if self.security_policy:
@@ -471,16 +472,27 @@ class RollbackSession:
             if blob is None:
                 raise RuntimeError(f"Corrupted journal: backup blob missing for {rel_path}")
             if target_file.is_dir() and not target_file.is_symlink():
+                blocking_dirs.append((rel_path, target_file))
+            restores.append((rel_path, target_file, blob, state.mode))
+
+        # A directory created where a checkpointed file used to be can be cleared
+        # only if everything inside it is a new file this revert removes anyway.
+        removal_targets = {target for _, target in removals}
+        for rel_path, directory in blocking_dirs:
+            if not self._only_contains(directory, removal_targets):
                 raise RuntimeError(
                     f"Cannot restore '{rel_path}': a directory now occupies that path"
                 )
-            restores.append((rel_path, target_file, blob, state.mode))
 
         # Phase 2: apply. Each file is swapped in with an atomic rename.
         for rel_path, target_file in removals:
             if target_file.exists() and target_file.is_file():
                 target_file.unlink()
                 actions[rel_path] = "removed"
+
+        for _, directory in blocking_dirs:
+            for dirpath, _, _ in os.walk(directory, topdown=False):
+                os.rmdir(dirpath)
 
         for rel_path, target_file, blob, mode in restores:
             target_file.parent.mkdir(parents=True, exist_ok=True)
@@ -496,6 +508,17 @@ class RollbackSession:
             actions[rel_path] = "restored"
 
         return actions
+
+    @staticmethod
+    def _only_contains(directory: Path, files: Set[Path]) -> bool:
+        """True if every entry under ``directory`` is a file in ``files`` or a plain subdirectory."""
+        for dirpath, dirnames, filenames in os.walk(directory):
+            base = Path(dirpath)
+            if any((base / d).is_symlink() for d in dirnames):
+                return False
+            if any(base / f not in files for f in filenames):
+                return False
+        return True
 
     def rollback_step(self, steps: int = 1) -> Dict[str, str]:
         """Rolls back the workspace state by N steps in history."""
