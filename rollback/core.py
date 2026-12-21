@@ -32,6 +32,9 @@ class Checkpoint:
     files: Dict[str, FileState] = field(default_factory=dict)
     parent_id: Optional[str] = None
     branch: str = "main"
+    # True when the checkpoint only recorded some files (``target_files``). Files it
+    # never looked at must be left alone on revert, not treated as newly created.
+    partial: bool = False
 
 
 @dataclass
@@ -240,6 +243,7 @@ class RollbackSession:
             files=files,
             parent_id=parent,
             branch=self.current_branch,
+            partial=bool(target_files),
         )
 
         cp_file = self.checkpoints_dir / f"{cid}.json"
@@ -290,6 +294,7 @@ class RollbackSession:
             files=files,
             parent_id=data.get("parent_id"),
             branch=data.get("branch", "main"),
+            partial=bool(data.get("partial", False)),
         )
 
     def list_checkpoints(self) -> List[Checkpoint]:
@@ -334,11 +339,13 @@ class RollbackSession:
                 files_to_restore.append(rel_path)
                 total_bytes += state.size
 
-        # Check newly created files not in checkpoint
-        for rel_path, curr in current_states.items():
-            if rel_path not in cp.files and curr.exists:
-                if rel_path not in files_to_delete:
-                    files_to_delete.append(rel_path)
+        # Check newly created files not in checkpoint. A partial checkpoint never
+        # looked at the other files, so they are not "new" and must be kept.
+        if not cp.partial:
+            for rel_path, curr in current_states.items():
+                if rel_path not in cp.files and curr.exists:
+                    if rel_path not in files_to_delete:
+                        files_to_delete.append(rel_path)
 
         return RevertPlan(
             target_checkpoint_id=cid,
@@ -372,7 +379,7 @@ class RollbackSession:
         restores: List[Tuple[str, Path, Path, Optional[int]]] = []
 
         for rel_path in current_states:
-            if rel_path not in cp.files:
+            if rel_path not in cp.files and not cp.partial:
                 target_file = self._safe_workspace_path(rel_path)
                 if self.security_policy:
                     self.security_policy.validate_target_path(target_file)
