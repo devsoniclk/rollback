@@ -6,12 +6,17 @@ import os
 import re
 import shutil
 import tarfile
+import tempfile
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
 from .security import SecurityPolicy, SecurityViolationError
+
+
+class _ContentChangedError(Exception):
+    """A file changed between hashing it and copying it into the journal."""
 
 
 @dataclass
@@ -137,11 +142,46 @@ class RollbackSession:
         return hasher.hexdigest(), size, mode
 
     def _store_blob(self, src: Path, digest: str) -> str:
+        """Stores ``src`` under ``digest`` and returns the blob path.
+
+        The copy goes to a temporary file that is renamed into place only after
+        its own hash matches ``digest``, so an interrupted copy never leaves a
+        truncated blob behind and a file edited mid-checkpoint is never stored
+        under the hash of its earlier content.
+        """
         dest = self.blobs_dir / digest[:2] / digest
+        if dest.is_file():
+            return str(dest)
         dest.parent.mkdir(parents=True, exist_ok=True)
-        if not dest.exists():
-            shutil.copy2(src, dest)
+        fd, tmp_name = tempfile.mkstemp(dir=dest.parent, prefix=".tmp_")
+        tmp = Path(tmp_name)
+        try:
+            hasher = hashlib.sha256()
+            with os.fdopen(fd, "wb") as out, open(src, "rb") as f:
+                while chunk := f.read(65536):
+                    hasher.update(chunk)
+                    out.write(chunk)
+            if hasher.hexdigest() != digest:
+                raise _ContentChangedError(src)
+            try:
+                shutil.copystat(src, tmp)
+            except OSError:
+                pass
+            os.replace(tmp, dest)
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
         return str(dest)
+
+    def _snapshot_file(self, filepath: Path) -> Tuple[str, int, int, str]:
+        """Hashes a file and stores its blob, retrying if it changes meanwhile."""
+        for _ in range(5):
+            digest, size, mode = self._hash_file(filepath)
+            try:
+                return digest, size, mode, self._store_blob(filepath, digest)
+            except _ContentChangedError:
+                continue
+        raise RuntimeError(f"'{filepath}' kept changing while it was being checkpointed")
 
     _SHA256_RE = re.compile(r"[0-9a-f]{64}")
 
@@ -203,8 +243,7 @@ class RollbackSession:
                 if self._should_ignore(Path(rel)):
                     continue
                 if p.exists() and p.is_file():
-                    digest, size, mode = self._hash_file(p)
-                    backup = self._store_blob(p, digest)
+                    digest, size, mode, backup = self._snapshot_file(p)
                     states[rel] = FileState(path=rel, exists=True, sha256=digest, size=size, mode=mode, backup_path=backup)
                 else:
                     states[rel] = FileState(path=rel, exists=False)
@@ -221,8 +260,7 @@ class RollbackSession:
                 if self._should_ignore(Path(rel)):
                     continue
                 try:
-                    digest, size, mode = self._hash_file(p)
-                    backup = self._store_blob(p, digest)
+                    digest, size, mode, backup = self._snapshot_file(p)
                     states[rel] = FileState(path=rel, exists=True, sha256=digest, size=size, mode=mode, backup_path=backup)
                 except (PermissionError, FileNotFoundError):
                     continue
