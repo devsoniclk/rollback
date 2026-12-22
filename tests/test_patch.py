@@ -135,3 +135,37 @@ def test_apply_patch_header_without_hunks_leaves_file_alone(tmp_path: Path):
     assert res.files_affected == ["a.txt"]
     assert blob.read_bytes() == b"\x89PNG\r\n\x1a\n\xff\xfe"
     assert (tmp_path / "a.txt").read_text() == "two\n"
+
+
+def test_exported_patch_is_accepted_by_git_apply(tmp_path: Path):
+    import shutil
+    import subprocess
+
+    session = RollbackSession(root_dir=str(tmp_path))
+    (tmp_path / "kept.txt").write_text("a\nb\n")
+    (tmp_path / "gone.txt").write_text("old\n")
+    cp1 = session.checkpoint("v1")
+
+    (tmp_path / "kept.txt").write_text("a\nc\n")
+    (tmp_path / "gone.txt").unlink()
+    (tmp_path / "new.txt").write_text("fresh\n")
+    cp2 = session.checkpoint("v2")
+
+    patch_text = export_patch(session, cp1.id, cp2.id)
+    # Each 'diff --git' header sits on its own line, and created or deleted
+    # files carry the mode line git needs to recognise them.
+    assert "diff --git a/kept.txt b/kept.txt\n--- a/kept.txt\n" in patch_text
+    assert "diff --git a/gone.txt b/gone.txt\ndeleted file mode 100644\n" in patch_text
+    assert "diff --git a/new.txt b/new.txt\nnew file mode 100644\n" in patch_text
+
+    if shutil.which("git") is None:
+        return
+    session.revert(cp1.id)
+    res = subprocess.run(
+        ["git", "apply", "-"], input=patch_text, text=True, cwd=tmp_path, capture_output=True
+    )
+    assert res.returncode == 0, res.stderr
+    assert (tmp_path / "kept.txt").read_text() == "a\nc\n"
+    assert (tmp_path / "new.txt").read_text() == "fresh\n"
+    assert not (tmp_path / "gone.txt").exists()
+    assert not (tmp_path / "dev").exists()
