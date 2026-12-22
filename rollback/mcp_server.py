@@ -723,7 +723,7 @@ class RollbackMCPServer:
             }, indent=2)
 
         elif name == "rollback_status":
-            head_id = self.session.history[-1] if self.session.history else None
+            head_id = self.session.resolve_checkpoint_id("HEAD") if self.session.history else None
             return json.dumps({
                 "status": "success",
                 "root": str(self.session.root),

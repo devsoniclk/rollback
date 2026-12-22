@@ -70,7 +70,7 @@ class GitBridge:
         if not self.is_git_repo():
             return GitSyncStatus(
                 is_git_repo=False,
-                rollback_head=self.session.history[-1] if self.session.history else None,
+                rollback_head=self.session.resolve_checkpoint_id("HEAD") if self.session.history else None,
                 rollback_branch=self.session.current_branch,
             )
 
@@ -86,7 +86,7 @@ class GitBridge:
         r_status = self._run_git(["status", "--porcelain"])
         dirty = [line.strip() for line in r_status.stdout.splitlines() if line.strip()]
 
-        rb_head = self.session.history[-1] if self.session.history else None
+        rb_head = self.session.resolve_checkpoint_id("HEAD") if self.session.history else None
 
         return GitSyncStatus(
             is_git_repo=True,
