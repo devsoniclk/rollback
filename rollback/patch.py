@@ -106,14 +106,20 @@ def _apply_hunks_to_lines(lines: List[str], hunks: List[List[str]]) -> Tuple[Lis
     Returns (new_lines, success, error_message).
     """
     res = list(lines)
+    # Hunk line numbers refer to the original file. Every hunk applied before
+    # this one has shifted the lines below it by the lines it added or removed.
+    offset = 0
     for hunk in hunks:
         hunk_header = hunk[0]
         m = re.match(r"^@@\s*-(\d+)(?:,(\d+))?\s+\+(\d+)(?:,(\d+))?\s*@@", hunk_header)
         if not m:
             continue
         old_start = int(m.group(1))
-        # Hunk line index is 1-based, adjust to 0-based
-        idx = max(0, old_start - 1)
+        # Hunk line index is 1-based, adjust to 0-based. A hunk with no old
+        # lines ("-5,0") inserts after line 5 rather than at it.
+        old_count = int(m.group(2)) if m.group(2) is not None else 1
+        expected_idx = old_start if old_count == 0 else old_start - 1
+        idx = max(0, expected_idx + offset)
 
         # Separate lines by operation
         expected_old: List[str] = []
@@ -138,28 +144,23 @@ def _apply_hunks_to_lines(lines: List[str], hunks: List[List[str]]) -> Tuple[Lis
                 if last_side in (" ", "+") and new_chunk:
                     new_chunk[-1] = _drop_line_break(new_chunk[-1])
 
-        # Verify context match
+        # Verify context match at the expected line, then at the nearest lines
+        # around it, so a drifted hunk lands on its closest matching context.
         match_len = len(expected_old)
-        if idx + match_len <= len(res):
-            current_slice = res[idx : idx + match_len]
-            if current_slice == expected_old:
-                res[idx : idx + match_len] = new_chunk
-                continue
-
-        # If direct index match fails, scan nearby lines for context match
         found_idx = -1
         search_radius = 20
-        start_search = max(0, idx - search_radius)
-        end_search = min(len(res) - match_len + 1, idx + search_radius)
-        for cand in range(start_search, max(start_search + 1, end_search)):
-            if res[cand : cand + match_len] == expected_old:
-                found_idx = cand
+        for distance in range(search_radius + 1):
+            for cand in ((idx,) if distance == 0 else (idx - distance, idx + distance)):
+                if 0 <= cand and cand + match_len <= len(res) and res[cand : cand + match_len] == expected_old:
+                    found_idx = cand
+                    break
+            if found_idx != -1:
                 break
 
-        if found_idx != -1:
-            res[found_idx : found_idx + match_len] = new_chunk
-        else:
+        if found_idx == -1:
             return res, False, f"Hunk context failed: {hunk_header.strip()}"
+        res[found_idx : found_idx + match_len] = new_chunk
+        offset = found_idx - expected_idx + len(new_chunk) - match_len
 
     return res, True, ""
 

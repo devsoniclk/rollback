@@ -198,3 +198,38 @@ def test_patch_roundtrip_for_files_without_final_newline(tmp_path: Path):
     assert back.status == "applied", back.failed_hunks
     assert f.read_text() == "1.0"
     assert other.read_text() == "first\nlast"
+
+
+def test_apply_patch_tracks_line_shift_between_hunks(tmp_path: Path):
+    session = RollbackSession(root_dir=str(tmp_path))
+    f = tmp_path / "big.txt"
+    original = "".join(f"line {i}\n" for i in range(200))
+    f.write_text(original)
+    cp1 = session.checkpoint("v1")
+
+    # The first hunk adds 40 lines, which moves the second change 40 lines down.
+    inserted = "".join(f"new {i}\n" for i in range(40))
+    changed = original.replace("line 5\n", "line 5\n" + inserted).replace("line 150\n", "LINE 150\n")
+    f.write_text(changed)
+    cp2 = session.checkpoint("v2")
+
+    patch_text = export_patch(session, cp1.id, cp2.id)
+    session.revert(cp1.id)
+    res = apply_patch(session, patch_text)
+    assert res.status == "applied", res.failed_hunks
+    assert f.read_text() == changed
+
+
+def test_apply_patch_inserts_zero_context_hunk_after_its_line(tmp_path: Path):
+    session = RollbackSession(root_dir=str(tmp_path))
+    f = tmp_path / "list.txt"
+    f.write_text("a\nb\nc\n")
+    patch_text = (
+        "--- a/list.txt\n"
+        "+++ b/list.txt\n"
+        "@@ -2,0 +3 @@\n"
+        "+inserted\n"
+    )
+    res = apply_patch(session, patch_text)
+    assert res.status == "applied", res.failed_hunks
+    assert f.read_text() == "a\nb\ninserted\nc\n"
