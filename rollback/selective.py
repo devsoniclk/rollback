@@ -214,8 +214,10 @@ class SelectiveRevertEngine:
                         )
                     )
                     total_bytes += target_state.size
-                elif curr.sha256 != target_state.sha256:
-                    # File modified locally, needs restoration
+                elif curr.sha256 != target_state.sha256 or self.session._permissions_differ(
+                    curr, target_state
+                ):
+                    # File content or permissions changed locally, needs restoration
                     diff_text = None
                     try:
                         disk_path = self.session.root / rel_path
