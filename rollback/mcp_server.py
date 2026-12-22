@@ -1025,6 +1025,8 @@ class RollbackMCPServer:
         msg_id = req.get("id")
 
         if method == "initialize":
+            from . import __version__
+
             return {
                 "jsonrpc": "2.0",
                 "id": msg_id,
@@ -1032,7 +1034,7 @@ class RollbackMCPServer:
                     "protocolVersion": self.PROTOCOL_VERSION,
                     "serverInfo": {
                         "name": "rollback-engine",
-                        "version": "0.8.0",
+                        "version": __version__,
                     },
                     "capabilities": {
                         "tools": {},

@@ -4,6 +4,7 @@ import json
 import sys
 import tempfile
 from pathlib import Path
+import rollback
 from rollback.mcp_server import RollbackMCPServer
 
 
@@ -22,7 +23,7 @@ def test_mcp_server_protocol_lifecycle() -> None:
         assert init_resp is not None
         assert init_resp["id"] == 1
         assert init_resp["result"]["serverInfo"]["name"] == "rollback-engine"
-        assert init_resp["result"]["serverInfo"]["version"] == "0.8.0"
+        assert init_resp["result"]["serverInfo"]["version"] == rollback.__version__
 
         # 2. Ping
         ping_resp = server.handle_request({"jsonrpc": "2.0", "id": 2, "method": "ping"})
