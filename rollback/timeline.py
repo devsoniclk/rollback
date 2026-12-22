@@ -105,7 +105,7 @@ class TimelineGraph:
         for idx, node in enumerate(display_nodes):
             symbols = []
             if node.is_head:
-                symbols.append(f"HEAD -> {node.branch}")
+                symbols.append(f"HEAD -> {active_branch}")
             for t in node.tags:
                 symbols.append(f"tag: {t}")
 

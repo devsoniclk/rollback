@@ -80,3 +80,21 @@ def test_timeline_truncation_and_formatting() -> None:
         rendered = tl.render_ascii(max_nodes=4)
         assert "older checkpoints truncated" in rendered
         assert "batch_commit_9" in rendered
+
+
+def test_timeline_head_label_names_checked_out_branch() -> None:
+    with tempfile.TemporaryDirectory() as tmpdir:
+        session = RollbackSession(tmpdir)
+        (Path(tmpdir) / "file1.txt").write_text("one\n")
+        cp1 = session.checkpoint("on main")
+
+        # Check out a new branch before any checkpoint is taken on it: HEAD
+        # is still a checkpoint recorded on main, but the branch is feature-x.
+        session.create_branch("feature-x")
+        session.checkout("feature-x")
+
+        nodes = session.timeline.build_nodes()
+        assert [n.checkpoint_id for n in nodes if n.is_head] == [cp1.id]
+        ascii_out = session.timeline.render_ascii()
+        assert "HEAD -> feature-x" in ascii_out
+        assert "HEAD -> main" not in ascii_out
