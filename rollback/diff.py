@@ -2,7 +2,7 @@ import difflib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Optional, Union
-from .core import Checkpoint, RollbackSession
+from .core import Checkpoint, FileState, RollbackSession
 
 
 @dataclass
@@ -54,6 +54,22 @@ def _read_content(path: Optional[str]) -> List[str]:
             return f.readlines()
     except Exception:
         return []
+
+
+def _content_source(session: RollbackSession, state: Optional[FileState], live_path: Optional[str]) -> Optional[str]:
+    """Where to read a recorded file's content from.
+
+    Recorded content comes from this session's blob store, looked up by digest.
+    The ``backup_path`` stored in checkpoint JSON is an absolute path from when the
+    checkpoint was taken; it goes stale when the workspace moves or a bundle is
+    imported, and a forged one could point anywhere on disk.
+    """
+    blob = session._blob_path_for(state) if state is not None else None
+    if blob is not None:
+        return str(blob)
+    if live_path is not None:
+        return str(session.root / live_path)
+    return None
 
 
 def _unified_diff(a: List[str], b: List[str], fromfile: str, tofile: str) -> str:
@@ -115,15 +131,13 @@ def compute_diff(
 
         if not exists1 and exists2:
             # File added
-            src2 = s2.backup_path if (s2 and s2.backup_path) else str(session.root / rel_path)
-            lines2 = _read_content(src2)
+            lines2 = _read_content(_content_source(session, s2, rel_path))
             patch = _unified_diff([], lines2, fromfile="/dev/null", tofile=f"b/{rel_path}")
             deltas.append(FileDelta(path=rel_path, change_type="added", lines_added=len(lines2), lines_deleted=0, patch=patch))
 
         elif exists1 and not exists2:
             # File deleted
-            src1 = s1.backup_path if s1 else None
-            lines1 = _read_content(src1)
+            lines1 = _read_content(_content_source(session, s1, None))
             patch = _unified_diff(lines1, [], fromfile=f"a/{rel_path}", tofile="/dev/null")
             deltas.append(FileDelta(path=rel_path, change_type="deleted", lines_added=0, lines_deleted=len(lines1), patch=patch))
 
@@ -131,10 +145,8 @@ def compute_diff(
             if s1 and s2 and s1.sha256 == s2.sha256:
                 continue  # Identical
             # Modified
-            src1 = s1.backup_path if s1 else None
-            src2 = s2.backup_path if (s2 and s2.backup_path) else str(session.root / rel_path)
-            lines1 = _read_content(src1)
-            lines2 = _read_content(src2)
+            lines1 = _read_content(_content_source(session, s1, None))
+            lines2 = _read_content(_content_source(session, s2, rel_path))
 
             added = 0
             deleted = 0
