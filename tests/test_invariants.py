@@ -250,3 +250,39 @@ def test_unknown_rule_type_is_refused_not_run_as_a_command(tmp_path, rule_type):
 def test_rule_without_a_type_is_still_a_command():
     rule = InvariantRule.from_dict({"name": "tests", "target_pattern": "true"})
     assert rule.rule_type == InvariantType.COMMAND
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need privileges on Windows")
+def test_file_rules_skip_dangling_and_outside_symlinks(tmp_path):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "app.py").write_text("x = 1\n")
+    (ws / "dangling.py").symlink_to(ws / "missing.py")
+    outside = tmp_path / "secret.txt"
+    outside.write_text("API_KEY=abc\n" * 100)
+    (ws / "leak.txt").symlink_to(outside)
+    (ws / "alias.py").symlink_to(ws / "app.py")
+
+    gate = InvariantGate(ws)
+    gate.add_rule(InvariantRule(
+        name="small", rule_type=InvariantType.FILE_SIZE_MAX,
+        target_pattern="", file_glob="*", threshold_value=100,
+    ))
+    gate.add_rule(InvariantRule(
+        name="no_keys", rule_type=InvariantType.REGEX_PROHIBIT,
+        target_pattern="API_KEY", file_glob="*",
+    ))
+    gate.add_rule(InvariantRule(
+        name="has_x", rule_type=InvariantType.REGEX_REQUIRE,
+        target_pattern=r"x = 1", file_glob="*.py",
+    ))
+    report = gate.evaluate()
+    assert report.passed, report.to_dict()
+    assert report.passed_rules == 3
+
+    # A link inside the workspace is still checked.
+    (ws / "big.bin").write_bytes(b"0" * 200)
+    (ws / "big_alias.bin").symlink_to(ws / "big.bin")
+    report = gate.evaluate()
+    flagged = {v.file_path for v in report.violations}
+    assert flagged == {"big.bin", "big_alias.bin"}

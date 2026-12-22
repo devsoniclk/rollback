@@ -170,9 +170,20 @@ class InvariantGate:
         for root, dirs, files in os.walk(self.root_dir):
             dirs[:] = [d for d in dirs if d not in self.IGNORE_DIRS]
             for file in files:
-                rel_path = Path(root, file).relative_to(self.root_dir)
+                path = Path(root, file)
+                # Like snapshots, leave out dangling links and links that lead
+                # out of the workspace: one made every size rule raise, the
+                # other let rules read files the workspace does not own.
+                if not path.is_file():
+                    continue
+                if path.is_symlink():
+                    try:
+                        path.resolve().relative_to(self.root_dir)
+                    except (ValueError, OSError, RuntimeError):
+                        continue
+                rel_path = path.relative_to(self.root_dir)
                 if fnmatch.fnmatch(str(rel_path), glob_pattern) or fnmatch.fnmatch(file, glob_pattern):
-                    matches.append(Path(root, file))
+                    matches.append(path)
         return matches
 
     def evaluate(self, strict: bool = False) -> InvariantReport:
