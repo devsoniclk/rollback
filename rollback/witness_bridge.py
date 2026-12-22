@@ -5,11 +5,10 @@ diff summaries, and transactional leases with zero-dependency standalone fallbac
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
-from .core import Checkpoint, RollbackSession
+from typing import Any, Dict, Optional
+from .core import Checkpoint
 
 try:
-    import agent_witness
     from agent_witness.models import StepType
     from agent_witness.receipt import WitnessEngine
     HAS_WITNESS = True

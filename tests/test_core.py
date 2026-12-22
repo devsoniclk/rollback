@@ -1,9 +1,8 @@
-import os
 import shutil
 import tempfile
 import pytest
 from pathlib import Path
-from rollback.core import RollbackSession, create_session
+from rollback.core import create_session
 
 
 @pytest.fixture
@@ -78,13 +77,13 @@ def test_multi_step_rollback(workspace):
     f.write_text("0")
 
     session = create_session(str(workspace))
-    cp0 = session.checkpoint("step0")
+    session.checkpoint("step0")
 
     f.write_text("1")
-    cp1 = session.checkpoint("step1")
+    session.checkpoint("step1")
 
     f.write_text("2")
-    cp2 = session.checkpoint("step2")
+    session.checkpoint("step2")
 
     # Step back 1 step (to cp1)
     session.rollback_step(1)

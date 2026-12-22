@@ -39,7 +39,7 @@ def test_sentinel_drift_detection(temp_workspace):
 
     f_mod.write_text("version 1\n")
     f_del.write_text("to be deleted\n")
-    cp = session.checkpoint(label="c1")
+    session.checkpoint(label="c1")
 
     # Mutate workspace: modify, delete, and add untracked
     f_mod.write_text("version 2 modified with more content\n")

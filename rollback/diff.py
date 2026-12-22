@@ -1,7 +1,7 @@
 import difflib
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Optional, Union
+from typing import List, Optional, Union
 from .core import Checkpoint, RollbackSession
 
 
@@ -122,10 +122,10 @@ def compute_diff(
 
             added = 0
             deleted = 0
-            for l in difflib.unified_diff(lines1, lines2):
-                if l.startswith("+") and not l.startswith("+++"):
+            for line in difflib.unified_diff(lines1, lines2):
+                if line.startswith("+") and not line.startswith("+++"):
                     added += 1
-                elif l.startswith("-") and not l.startswith("---"):
+                elif line.startswith("-") and not line.startswith("---"):
                     deleted += 1
 
             patch = "".join(difflib.unified_diff(lines1, lines2, fromfile=f"a/{rel_path}", tofile=f"b/{rel_path}"))

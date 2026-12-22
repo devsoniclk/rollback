@@ -3,7 +3,7 @@ import shutil
 from pathlib import Path
 import pytest
 
-from rollback.integrity import IntegrityGate, IntegrityError, FileIntegrityResult
+from rollback.integrity import IntegrityGate, IntegrityError
 
 
 @pytest.fixture

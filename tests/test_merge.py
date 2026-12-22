@@ -1,7 +1,7 @@
 import pytest
 from pathlib import Path
 from rollback.core import RollbackSession
-from rollback.merge import MergeConflictError, MergeResult
+from rollback.merge import MergeConflictError
 
 
 def test_merge_fast_forward(tmp_path: Path):

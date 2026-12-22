@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from .core import Checkpoint, RollbackSession
+    from .core import RollbackSession
 
 
 @dataclass
@@ -206,7 +206,7 @@ class GitBridge:
         for line in r_log.stdout.splitlines():
             parts = line.strip().split("|")
             if len(parts) >= 3:
-                sha, subject, timestamp_s = parts[0], parts[1], parts[2]
+                sha, subject = parts[0], parts[1]
                 tag_name = f"git_{sha[:7]}"
                 # Create checkpoint
                 cp = self.session.checkpoint(label=f"git: {subject}")

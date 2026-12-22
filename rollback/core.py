@@ -365,22 +365,6 @@ class RollbackSession:
             partial=bool(data.get("partial", False)),
         )
 
-    def list_checkpoints(self) -> List[Checkpoint]:
-        """Returns all recorded checkpoints in chronological order."""
-        cps = []
-        for cid in self.history:
-            try:
-                cp = self.get_checkpoint(cid)
-                if cp:
-                    cps.append(cp)
-            except Exception:
-                continue
-        return cps
-
-    def get_current_branch(self) -> str:
-        """Returns the active timeline branch."""
-        return getattr(self, "current_branch", "main") or "main"
-
     @staticmethod
     def _permissions_differ(current: FileState, recorded: FileState) -> bool:
         """True when a file's permission bits changed since it was recorded."""

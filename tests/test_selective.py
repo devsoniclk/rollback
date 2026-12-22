@@ -1,4 +1,3 @@
-import os
 import shutil
 import tempfile
 from pathlib import Path
@@ -29,7 +28,7 @@ def test_selective_single_file_revert(temp_workspace):
     # Modify both files
     f1.write_text("def a(): return 999\n")
     f2.write_text("def b(): return 999\n")
-    cp2 = session.checkpoint(label="c2_modified")
+    session.checkpoint(label="c2_modified")
 
     # Selectively revert ONLY module_a.py back to c1
     engine = SelectiveRevertEngine(session)
@@ -58,7 +57,7 @@ def test_selective_resurrect_and_delete(temp_workspace):
     f_resurrect.unlink()
     f_untracked = temp_workspace / "untracked.txt"
     f_untracked.write_text("Created after c1\n")
-    cp2 = session.checkpoint(label="c2")
+    session.checkpoint(label="c2")
 
     engine = SelectiveRevertEngine(session)
     plan = engine.plan_selective_revert(cp1.id, ["resurrect.txt", "untracked.txt"])
@@ -66,7 +65,7 @@ def test_selective_resurrect_and_delete(temp_workspace):
     assert "untracked.txt" in plan.files_to_delete
 
     # Execute selective revert
-    res = engine.revert_files(cp1.id, ["resurrect.txt", "untracked.txt"])
+    engine.revert_files(cp1.id, ["resurrect.txt", "untracked.txt"])
     assert f_resurrect.exists()
     assert f_resurrect.read_text() == "I existed in c1\n"
     assert not f_untracked.exists()
@@ -96,7 +95,7 @@ def test_cherry_pick_across_branches(temp_workspace):
 
     f_base = temp_workspace / "feature.py"
     f_base.write_text("initial\n")
-    cp_main = session.checkpoint(label="main_head")
+    session.checkpoint(label="main_head")
 
     # Create and checkout experiment branch
     session.create_branch("experiment")

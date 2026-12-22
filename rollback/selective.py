@@ -3,12 +3,12 @@ from __future__ import annotations
 import difflib
 import os
 import shutil
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set, Union
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
 
 if TYPE_CHECKING:
-    from .core import Checkpoint, RollbackSession
+    from .core import RollbackSession
 
 
 class SelectiveRevertError(Exception):

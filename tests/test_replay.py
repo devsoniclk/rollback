@@ -3,7 +3,7 @@ from __future__ import annotations
 import tempfile
 from pathlib import Path
 from rollback.core import RollbackSession
-from rollback.replay import ReplayEngine, ReplayStep, ReplaySummary
+from rollback.replay import ReplayEngine
 
 
 def test_deterministic_replay_forward_and_backward() -> None:

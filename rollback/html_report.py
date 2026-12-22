@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import html
-import json
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union, TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from .core import RollbackSession, Checkpoint
-    from .diff import DiffSummary
+    from .core import RollbackSession
 
 
 def _format_timestamp(ts: float) -> str:

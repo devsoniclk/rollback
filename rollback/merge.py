@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import difflib
-import json
-import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple, TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from .core import Checkpoint, RollbackSession
+    from .core import RollbackSession
 
 
 class MergeConflictError(Exception):

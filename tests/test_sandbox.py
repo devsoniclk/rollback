@@ -3,7 +3,6 @@ from pathlib import Path
 import pytest
 
 from rollback.core import RollbackSession
-from rollback.sandbox import SpeculativeSandbox
 
 
 def test_sandbox_stage_read_and_exists():

@@ -6,19 +6,14 @@ with automatic instantaneous revert on proposal rejection, equivocation, or Byza
 from __future__ import annotations
 
 import hashlib
-import json
 import time
 from typing import Any, Dict, List, Optional, Tuple, Union
 
-from .core import Checkpoint, RollbackSession
+from .core import RollbackSession
 
 try:
-    import agent_witness
     from agent_witness.consensus import (
         BFTConsensusCertificate,
-        BFTVote,
-        ByzantineFaultEvidence,
-        EquivocationDetector,
         verify_bft_certificate,
     )
     HAS_WITNESS = True

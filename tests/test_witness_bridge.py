@@ -1,7 +1,6 @@
 import os
 import shutil
 import tempfile
-import pytest
 
 from rollback.core import create_session
 from rollback.diff import compute_diff

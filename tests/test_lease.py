@@ -1,10 +1,9 @@
 import tempfile
 import time
-from pathlib import Path
 import pytest
 
 from rollback.core import RollbackSession
-from rollback.lease import LeaseConflictError, WorkspaceLeaseManager
+from rollback.lease import LeaseConflictError
 
 
 def test_lease_acquire_and_conflict():

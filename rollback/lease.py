@@ -15,7 +15,7 @@ import tempfile
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Union
 
 
 class LeaseConflictError(Exception):
@@ -175,15 +175,15 @@ class WorkspaceLeaseManager:
         self.leases_file.parent.mkdir(parents=True, exist_ok=True)
         raw_list = [
             {
-                "lease_id": l.lease_id,
-                "agent_id": l.agent_id,
-                "paths": l.paths,
-                "mode": l.mode,
-                "created_at": l.created_at,
-                "expires_at": l.expires_at,
-                "token": l.token,
+                "lease_id": lease.lease_id,
+                "agent_id": lease.agent_id,
+                "paths": lease.paths,
+                "mode": lease.mode,
+                "created_at": lease.created_at,
+                "expires_at": lease.expires_at,
+                "token": lease.token,
             }
-            for l in leases
+            for lease in leases
         ]
         fd, tmp_name = tempfile.mkstemp(dir=str(self.leases_file.parent), prefix=".leases-", suffix=".tmp")
         try:
@@ -202,7 +202,7 @@ class WorkspaceLeaseManager:
 
     def _clean_expired_unlocked(self) -> int:
         leases = self._load_leases()
-        active = [l for l in leases if not l.is_expired]
+        active = [lease for lease in leases if not lease.is_expired]
         purged = len(leases) - len(active)
         if purged > 0:
             self._save_leases(active)
@@ -248,7 +248,7 @@ class WorkspaceLeaseManager:
 
     def _acquire_unlocked(self, agent_id: str, target_paths: set, mode_norm: str, ttl_seconds: float) -> WorkspaceLease:
         leases = self._load_leases()
-        active_leases = [l for l in leases if not l.is_expired]
+        active_leases = [lease for lease in leases if not lease.is_expired]
 
         conflicts = []
         for lease in active_leases:
@@ -307,7 +307,7 @@ class WorkspaceLeaseManager:
         """Release a lease using its secret token."""
         with self._locked():
             leases = self._load_leases()
-            kept = [l for l in leases if not secrets.compare_digest(l.token, str(token))]
+            kept = [lease for lease in leases if not secrets.compare_digest(lease.token, str(token))]
             if len(kept) != len(leases):
                 self._save_leases(kept)
                 return True
@@ -317,7 +317,7 @@ class WorkspaceLeaseManager:
         """Administrative force-revocation by lease_id."""
         with self._locked():
             leases = self._load_leases()
-            kept = [l for l in leases if l.lease_id != lease_id]
+            kept = [lease for lease in leases if lease.lease_id != lease_id]
             if len(kept) != len(leases):
                 self._save_leases(kept)
                 return True
@@ -327,4 +327,4 @@ class WorkspaceLeaseManager:
         """List all active non-expired leases."""
         with self._locked():
             self._clean_expired_unlocked()
-            return [l for l in self._load_leases() if not l.is_expired]
+            return [lease for lease in self._load_leases() if not lease.is_expired]
