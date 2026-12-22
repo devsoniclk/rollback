@@ -395,3 +395,25 @@ def test_occ_baseline_includes_files_outside_journal_dirs(tmp_path, workspace, r
     mvcc.stage_write(tx, rel_path, "v2\n")
     assert mvcc.validate_and_commit(tx)["written_files"] == [rel_path]
     assert target.read_text() == "v2\n"
+
+
+@pytest.mark.parametrize("action, flag", [("commit", "--cert"), ("abort", "--evidence")])
+@pytest.mark.parametrize("contents", [None, "{not json", b"\xff\xfe"])
+def test_cli_reports_unreadable_cert_and_evidence_files(tmp_path, action, flag, contents):
+    target = tmp_path / "ws" / "config.json"
+    target.parent.mkdir()
+    target.write_text('{"status": "stable"}\n')
+    path = tmp_path / "input.json"
+    if isinstance(contents, bytes):
+        path.write_bytes(contents)
+    elif contents is not None:
+        path.write_text(contents)
+
+    assert _con_guard(target.parent, "begin", "--proposal", "p3").returncode == 0
+    target.write_text('{"status": "pending"}\n')
+    res = _con_guard(target.parent, action, "--proposal", "p3", flag, str(path))
+    assert res.returncode == 1
+    assert "Traceback" not in res.stderr
+    assert f"cannot read {'certificate' if action == 'commit' else 'evidence'} file" in res.stdout
+    # Nothing was decided, so the pending change is left for a retry.
+    assert "pending" in target.read_text()

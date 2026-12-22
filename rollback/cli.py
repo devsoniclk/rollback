@@ -742,6 +742,16 @@ def main() -> None:
         import json
         from .consensus_bridge import ConsensusGuardedSession, ConsensusVerificationError
 
+        def read_json_file(path, what):
+            # A mistyped path or a broken file is reported without touching
+            # the workspace, so the proposal can be retried with the right file.
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    return json.load(f)
+            except (OSError, ValueError) as e:
+                print(f"Error: cannot read {what} file '{path}': {e}")
+                sys.exit(1)
+
         guarded = ConsensusGuardedSession(session, proposal_id=args.proposal)
         if args.action == "begin":
             cp_id = guarded.stage()
@@ -755,8 +765,7 @@ def main() -> None:
             if not args.cert:
                 print("Error: --cert path required for commit.")
                 sys.exit(1)
-            with open(args.cert, "r") as f:
-                cert = json.load(f)
+            cert = read_json_file(args.cert, "certificate")
             try:
                 # Use the baseline 'begin' recorded, so a rejected certificate
                 # restores the workspace from before the proposal.
@@ -773,8 +782,7 @@ def main() -> None:
         elif args.action == "abort":
             evidence = {}
             if args.evidence:
-                with open(args.evidence, "r") as f:
-                    evidence = json.load(f)
+                evidence = read_json_file(args.evidence, "evidence")
             try:
                 guarded.resume()
             except ConsensusVerificationError as e:
