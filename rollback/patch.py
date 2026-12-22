@@ -79,7 +79,7 @@ def export_patch(
     if output_file:
         out_p = Path(output_file).resolve()
         out_p.parent.mkdir(parents=True, exist_ok=True)
-        out_p.write_text(full_patch, encoding="utf-8")
+        out_p.write_bytes(full_patch.encode("utf-8"))
 
     return full_patch
 
@@ -102,6 +102,19 @@ _HUNK_HEADER_RE = re.compile(r"^@@\s*-(\d+)(?:,(\d+))?\s+\+(\d+)(?:,(\d+))?\s*@@
 def _header_path(line: str) -> str:
     """The path on a '---' or '+++' line, without any trailing timestamp."""
     return line[4:].rstrip("\r\n").split("\t")[0].strip()
+
+
+def _split_lines(text: str) -> List[str]:
+    """Lines of text ending at "\n" only, each keeping its line break.
+
+    str.splitlines also breaks at form feeds, "\x1c" to "\x1e", U+0085 and
+    U+2028, which are ordinary characters inside a line of a diff.
+    """
+    lines = text.split("\n")
+    out = [line + "\n" for line in lines[:-1]]
+    if lines[-1]:
+        out.append(lines[-1])
+    return out
 
 
 def _drop_line_break(line: str) -> str:
@@ -216,7 +229,8 @@ def apply_patch(
     is_path = isinstance(patch_content_or_path, Path) or "\n" not in str(patch_content_or_path)
     p_path = Path(patch_content_or_path)
     if is_path and p_path.is_file():
-        patch_text = p_path.read_text(encoding="utf-8", errors="replace")
+        # Read without newline translation so "\r\n" in content lines survives.
+        patch_text = p_path.read_bytes().decode("utf-8", errors="surrogateescape")
     else:
         patch_text = str(patch_content_or_path)
 
@@ -230,7 +244,7 @@ def apply_patch(
     current_hunk: Optional[List[str]] = None
     old_left = new_left = 0
 
-    for line in patch_text.splitlines(keepends=True):
+    for line in _split_lines(patch_text):
         if current_hunk is not None and (old_left > 0 or new_left > 0):
             if line.startswith(" ") or line in ("\n", "\r\n"):
                 old_left -= 1
@@ -332,8 +346,9 @@ def apply_patch(
         file_path = targets[rel_path]
         orig_lines: List[str] = []
         if file_path.exists():
-            with open(file_path, "r", encoding="utf-8", errors="replace") as f:
-                orig_lines = f.readlines()
+            # Bytes that are not UTF-8 survive as surrogates, so lines the
+            # patch does not touch are written back exactly as they were.
+            orig_lines = _split_lines(file_path.read_bytes().decode("utf-8", errors="surrogateescape"))
 
         new_lines, success, err_msg = _apply_hunks_to_lines(orig_lines, hunks)
         if success and rel_path in deleted_files and "".join(new_lines):
@@ -370,8 +385,7 @@ def apply_patch(
                 dest.unlink()
             continue
         dest.parent.mkdir(parents=True, exist_ok=True)
-        with open(dest, "w", encoding="utf-8") as f:
-            f.writelines(lines)
+        dest.write_bytes("".join(lines).encode("utf-8", errors="surrogateescape"))
 
     # Save post-patch checkpoint
     post_cp = session.checkpoint(label="post_patch_apply")

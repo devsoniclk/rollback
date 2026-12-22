@@ -50,7 +50,9 @@ def _read_content(path: Optional[str]) -> List[str]:
     if not path or not Path(path).exists():
         return []
     try:
-        with open(path, "r", encoding="utf-8", errors="replace") as f:
+        # Split on "\n" only and keep "\r\n" as it is, so a patch made from
+        # these lines carries the file's real line endings.
+        with open(path, "r", encoding="utf-8", errors="replace", newline="\n") as f:
             return f.readlines()
     except Exception:
         return []

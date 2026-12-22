@@ -777,7 +777,7 @@ class RollbackMCPServer:
                     src_path = self._workspace_file(args["patch_file"], "patch_file")
                     if not src_path.is_file():
                         raise ValueError(f"Patch file '{args['patch_file']}' does not exist in the workspace.")
-                    patch_src = src_path.read_text(encoding="utf-8", errors="replace")
+                    patch_src = src_path.read_bytes().decode("utf-8", errors="surrogateescape")
                 if not patch_src:
                     raise ValueError("Either 'patch_content' or 'patch_file' must be provided.")
                 if "\n" not in patch_src:

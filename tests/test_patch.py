@@ -282,3 +282,62 @@ def test_apply_patch_reads_removed_lines_that_look_like_headers(tmp_path: Path):
     assert res.files_affected == ["schema.sql"]
     assert sql.read_text() == "SELECT 1;\n++ counter\n"
     assert not (tmp_path / "counter").exists()
+
+
+def _roundtrip_through_file(tmp_path: Path, name: str, before: bytes, after: bytes) -> bytes:
+    """Export the change as a patch file, revert, apply it, return the result."""
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    session = RollbackSession(root_dir=str(ws))
+    target = ws / name
+    target.write_bytes(before)
+    cp1 = session.checkpoint("before")
+    target.write_bytes(after)
+    cp2 = session.checkpoint("after")
+    patch_file = tmp_path / "change.patch"
+    export_patch(session, cp1.id, cp2.id, output_file=patch_file)
+    session.revert(cp1.id)
+    res = apply_patch(session, patch_file)
+    assert res.status == "applied", res.failed_hunks
+    return target.read_bytes()
+
+
+def test_patch_roundtrip_keeps_crlf_line_endings(tmp_path: Path):
+    before = b"one\r\ntwo\r\nthree\r\n"
+    after = b"one\r\nTWO\r\nthree\r\n"
+    assert _roundtrip_through_file(tmp_path, "win.txt", before, after) == after
+
+
+def test_patch_roundtrip_with_form_feed_and_line_separator(tmp_path: Path):
+    before = "a = 1\n\x0c\ns = 'x\u2028y'\nb = 2\n".encode()
+    after = "a = 1\n\x0c\ns = 'x\u2028y'\nb = 22\n".encode()
+    assert _roundtrip_through_file(tmp_path, "mod.py", before, after) == after
+
+
+def test_apply_patch_keeps_untouched_bytes_that_are_not_utf8(tmp_path: Path):
+    session = RollbackSession(root_dir=str(tmp_path))
+    target = tmp_path / "notes.txt"
+    target.write_bytes(b"caf\xe9\nkeep\nold\n")
+    patch = (
+        "--- a/notes.txt\n"
+        "+++ b/notes.txt\n"
+        "@@ -2,2 +2,2 @@\n"
+        " keep\n"
+        "-old\n"
+        "+new\n"
+    )
+    res = apply_patch(session, patch)
+    assert res.status == "applied", res.failed_hunks
+    assert target.read_bytes() == b"caf\xe9\nkeep\nnew\n"
+
+
+def test_mcp_apply_from_patch_file_keeps_crlf(tmp_path: Path):
+    from rollback.mcp_server import RollbackMCPServer
+
+    (tmp_path / "win.txt").write_bytes(b"one\r\ntwo\r\n")
+    (tmp_path / "fix.patch").write_bytes(
+        b"--- a/win.txt\n+++ b/win.txt\n@@ -1,2 +1,2 @@\n one\r\n-two\r\n+TWO\r\n"
+    )
+    server = RollbackMCPServer(root_dir=str(tmp_path))
+    server.execute_tool("rollback_patch", {"action": "apply", "patch_file": "fix.patch"})
+    assert (tmp_path / "win.txt").read_bytes() == b"one\r\nTWO\r\n"
