@@ -81,3 +81,22 @@ def test_sentinel_auto_checkpoint(temp_workspace):
 
     # Now workspace is clean relative to new HEAD
     assert sentinel.scan_drift().is_dirty is False
+
+
+def test_sentinel_drift_against_scoped_checkpoint(temp_workspace):
+    session = RollbackSession(root_dir=str(temp_workspace))
+    (temp_workspace / "other.py").write_text("unrelated\n")
+    tracked = temp_workspace / "tracked.py"
+    tracked.write_text("v1\n")
+    # Scoped checkpoint: tracked.py and a file the agent is about to create.
+    session.checkpoint(label="scoped", target_files=["tracked.py", "new.py"])
+
+    report = WorkspaceSentinel(session).scan_drift()
+    assert report.is_dirty is False
+    assert report.untracked_files == []
+
+    (temp_workspace / "new.py").write_text("created\n")
+    report = WorkspaceSentinel(session).scan_drift()
+    assert report.untracked_files == ["new.py"]
+    assert report.modified_files == []
+    assert report.is_dirty is True
