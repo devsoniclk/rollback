@@ -142,20 +142,25 @@ class InvariantGate:
     def load_rules(self) -> List[InvariantRule]:
         if not self.config_path.exists():
             return []
+        # A gate whose rules cannot be read must not pass as if it had none,
+        # and must not be saved over, which would discard every rule in it.
         try:
             with open(self.config_path, "r", encoding="utf-8") as f:
                 data = json.load(f)
             rules = [InvariantRule.from_dict(r) for r in data.get("rules", [])]
-            self._rules = {r.name: r for r in rules}
-            return rules
-        except Exception:
-            return []
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
+            raise ValueError(
+                f"Cannot read invariant rules from '{self.config_path}': {exc}"
+            ) from exc
+        self._rules = {r.name: r for r in rules}
+        return rules
 
     def save_rules(self) -> None:
+        from .core import _write_json_atomic
+
         self.config_path.parent.mkdir(parents=True, exist_ok=True)
         data = {"rules": [r.to_dict() for r in self._rules.values()]}
-        with open(self.config_path, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2)
+        _write_json_atomic(self.config_path, data, indent=2)
 
     def _get_workspace_files(self, glob_pattern: str = "*") -> List[Path]:
         matches = []

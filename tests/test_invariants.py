@@ -164,3 +164,35 @@ def test_session_invariant_gate_integration() -> None:
         rep = session.assert_invariants(strict=False)
         assert rep.passed is True
         assert rep.total_rules == 0
+
+
+def test_unreadable_rules_file_fails_closed(tmp_path):
+    config = tmp_path / ".rollback" / "invariants.json"
+    config.parent.mkdir()
+    # A trailing comma makes the whole file invalid JSON.
+    config.write_text('{"rules": [{"name": "no_eval", "rule_type": "regex_prohibit", "target_pattern": "eval",}]}')
+
+    with pytest.raises(ValueError, match="Cannot read invariant rules"):
+        InvariantGate(tmp_path)
+    with pytest.raises(ValueError, match="Cannot read invariant rules"):
+        RollbackSession(root_dir=str(tmp_path)).assert_invariants(strict=True)
+
+
+def test_cli_invariant_commands_refuse_a_broken_rules_file(tmp_path):
+    import subprocess
+
+    config = tmp_path / ".rollback" / "invariants.json"
+    config.parent.mkdir()
+    broken = '{"rules": [{"name": "no_eval", "rule_type": "regex_prohibit",}]}'
+    config.write_text(broken)
+    repo_root = Path(__file__).parent.parent
+    for args in (["test", "--strict"], ["add", "--name", "x", "--pattern", "y"]):
+        res = subprocess.run(
+            [sys.executable, "-m", "rollback.cli", "invariant", *args, "--root", str(tmp_path)],
+            cwd=str(repo_root), capture_output=True, text=True, env={"PYTHONPATH": str(repo_root)},
+        )
+        assert res.returncode == 1
+        assert "Traceback" not in res.stderr
+        assert "Cannot read invariant rules" in res.stdout
+    # The broken file was not saved over.
+    assert config.read_text() == broken

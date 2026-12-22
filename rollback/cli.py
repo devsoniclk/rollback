@@ -595,8 +595,8 @@ def main() -> None:
     elif args.command == "invariant":
         import json
         from .invariants import InvariantRule, InvariantType
-        ig = session.invariant_gate
         try:
+            ig = session.invariant_gate
             if args.action == "test":
                 report = ig.evaluate(strict=args.strict)
                 if args.json:
