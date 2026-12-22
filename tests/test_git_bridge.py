@@ -1,3 +1,4 @@
+import subprocess
 from pathlib import Path
 from rollback.core import RollbackSession
 from rollback.git_bridge import GitBridge
@@ -49,3 +50,19 @@ def test_git_bridge_status_reports_checked_out_branch_tip(tmp_path: Path):
     status = GitBridge(session).get_status()
     assert status.rollback_branch == "feature"
     assert status.rollback_head == cp1.id
+
+
+def test_git_import_keeps_subjects_containing_pipes(tmp_path: Path):
+    def git(*args):
+        subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
+
+    git("init", "-q")
+    (tmp_path / "a.txt").write_text("one\n")
+    git("add", "a.txt")
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false",
+        "commit", "-q", "-m", "Support a|b syntax in the parser")
+
+    session = RollbackSession(root_dir=str(tmp_path))
+    cids = GitBridge(session).import_from_git(max_commits=1)
+    assert len(cids) == 1
+    assert session.get_checkpoint(cids[0]).label == "git: Support a|b syntax in the parser"

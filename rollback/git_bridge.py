@@ -204,9 +204,11 @@ class GitBridge:
 
         imported_ids: List[str] = []
         for line in r_log.stdout.splitlines():
-            parts = line.strip().split("|")
-            if len(parts) >= 3:
-                sha, subject = parts[0], parts[1]
+            # The subject may itself contain "|", so take the hash from the
+            # front and the timestamp from the back.
+            sha, sep, rest = line.strip().partition("|")
+            subject, sep2, _timestamp = rest.rpartition("|")
+            if sep and sep2:
                 tag_name = f"git_{sha[:7]}"
                 # Create checkpoint
                 cp = self.session.checkpoint(label=f"git: {subject}")
