@@ -392,3 +392,22 @@ def test_cli_git_export_unknown_branch_fails(workspace):
     assert "Traceback" not in res.stderr
     assert "Git export failed: Branch 'typo' does not exist." in res.stdout
     assert not (workspace / ".git").exists()
+
+
+def test_cli_apply_patch_reports_a_missing_patch_file(workspace):
+    (workspace / "a.txt").write_text("one\n")
+    res = _run_cli(workspace, "apply-patch", str(workspace / "typo.patch"))
+    assert res.returncode == 1
+    assert "Traceback" not in res.stderr
+    assert "patch file '" in res.stdout and "typo.patch' not found" in res.stdout
+    assert "No valid unified diff hunks" not in res.stdout
+    assert (workspace / "a.txt").read_text() == "one\n"
+
+    patch = workspace.parent / f"{workspace.name}-fix.patch"
+    patch.write_text("--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-one\n+two\n")
+    try:
+        res = _run_cli(workspace, "apply-patch", str(patch))
+    finally:
+        patch.unlink()
+    assert res.returncode == 0, res.stdout
+    assert (workspace / "a.txt").read_text() == "two\n"

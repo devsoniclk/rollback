@@ -413,8 +413,14 @@ def main() -> None:
 
     elif args.command == "apply-patch":
         from .patch import apply_patch
+        patch_path = Path(args.patch_file)
+        if not patch_path.is_file():
+            # apply_patch treats anything that is not a file as patch text,
+            # which would report a mistyped path as a patch with no hunks.
+            print(f"Patch apply failed: patch file '{args.patch_file}' not found.")
+            sys.exit(1)
         try:
-            res = apply_patch(session, args.patch_file, dry_run=args.dry_run)
+            res = apply_patch(session, patch_path, dry_run=args.dry_run)
             if res.status == "failed":
                 print(f"Patch apply failed: {res.message}")
                 for fh in res.failed_hunks:
