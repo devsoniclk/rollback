@@ -233,3 +233,52 @@ def test_apply_patch_inserts_zero_context_hunk_after_its_line(tmp_path: Path):
     res = apply_patch(session, patch_text)
     assert res.status == "applied", res.failed_hunks
     assert f.read_text() == "a\nb\ninserted\nc\n"
+
+
+def test_apply_patch_deletes_files_the_patch_removes(tmp_path: Path):
+    session = RollbackSession(root_dir=str(tmp_path))
+    (tmp_path / "keep.txt").write_text("a\nb\n")
+    (tmp_path / "gone.txt").write_text("x\n")
+    (tmp_path / "old.txt").write_text("y\n")
+    patch_text = (
+        "--- a/keep.txt\n"
+        "+++ b/keep.txt\n"
+        "@@ -1,2 +1,2 @@\n"
+        " a\n"
+        "-b\n"
+        "+c\n"
+        "--- a/gone.txt\n"
+        "+++ /dev/null\n"
+        "@@ -1 +0,0 @@\n"
+        "-x\n"
+        "diff --git a/old.txt b/old.txt\n"
+        "deleted file mode 100644\n"
+        "--- a/old.txt\n"
+        "+++ /dev/null\n"
+        "@@ -1 +0,0 @@\n"
+        "-y\n"
+    )
+    res = apply_patch(session, patch_text)
+    assert res.status == "applied", res.failed_hunks
+    assert (tmp_path / "keep.txt").read_text() == "a\nc\n"
+    assert not (tmp_path / "gone.txt").exists()
+    assert not (tmp_path / "old.txt").exists()
+
+
+def test_apply_patch_reads_removed_lines_that_look_like_headers(tmp_path: Path):
+    session = RollbackSession(root_dir=str(tmp_path))
+    sql = tmp_path / "schema.sql"
+    sql.write_text("-- old note\nSELECT 1;\n")
+    cp1 = session.checkpoint("v1")
+    sql.write_text("SELECT 1;\n++ counter\n")
+    cp2 = session.checkpoint("v2")
+
+    patch_text = export_patch(session, cp1.id, cp2.id)
+    assert "\n--- old note\n" in patch_text
+    assert "\n+++ counter\n" in patch_text
+    session.revert(cp1.id)
+    res = apply_patch(session, patch_text)
+    assert res.status == "applied", res.failed_hunks
+    assert res.files_affected == ["schema.sql"]
+    assert sql.read_text() == "SELECT 1;\n++ counter\n"
+    assert not (tmp_path / "counter").exists()

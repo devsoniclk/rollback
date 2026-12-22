@@ -4,7 +4,7 @@ import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import Any, Dict, List, Optional, Tuple, TYPE_CHECKING
+from typing import Any, Dict, List, Optional, Set, Tuple, TYPE_CHECKING
 
 from .diff import compute_diff
 from .security import SecurityViolationError
@@ -96,6 +96,14 @@ def _git_mode(mode: Optional[int]) -> str:
     return "100755" if mode is not None and mode & 0o111 else "100644"
 
 
+_HUNK_HEADER_RE = re.compile(r"^@@\s*-(\d+)(?:,(\d+))?\s+\+(\d+)(?:,(\d+))?\s*@@")
+
+
+def _header_path(line: str) -> str:
+    """The path on a '---' or '+++' line, without any trailing timestamp."""
+    return line[4:].rstrip("\r\n").split("\t")[0].strip()
+
+
 def _drop_line_break(line: str) -> str:
     return line[:-1] if line.endswith("\n") else line
 
@@ -111,7 +119,7 @@ def _apply_hunks_to_lines(lines: List[str], hunks: List[List[str]]) -> Tuple[Lis
     offset = 0
     for hunk in hunks:
         hunk_header = hunk[0]
-        m = re.match(r"^@@\s*-(\d+)(?:,(\d+))?\s+\+(\d+)(?:,(\d+))?\s*@@", hunk_header)
+        m = _HUNK_HEADER_RE.match(hunk_header)
         if not m:
             continue
         old_start = int(m.group(1))
@@ -212,15 +220,45 @@ def apply_patch(
     else:
         patch_text = str(patch_content_or_path)
 
-    # Parse file patches
+    # Parse file patches. A hunk is read for exactly the number of lines its
+    # header announces, so a removed line such as "-- comment" (shown as
+    # "--- comment") is never mistaken for a file header.
     file_patches: Dict[str, List[List[str]]] = {}
+    deleted_files: Set[str] = set()
     current_file: Optional[str] = None
+    old_file: Optional[str] = None
     current_hunk: Optional[List[str]] = None
+    old_left = new_left = 0
 
     for line in patch_text.splitlines(keepends=True):
+        if current_hunk is not None and (old_left > 0 or new_left > 0):
+            if line.startswith(" ") or line in ("\n", "\r\n"):
+                old_left -= 1
+                new_left -= 1
+                current_hunk.append(line if line.startswith(" ") else " " + line)
+                continue
+            if line.startswith("-"):
+                old_left -= 1
+                current_hunk.append(line)
+                continue
+            if line.startswith("+"):
+                new_left -= 1
+                current_hunk.append(line)
+                continue
+            if line.startswith("\\"):
+                current_hunk.append(line)
+                continue
+            # A truncated hunk: stop reading it and treat this line as a header.
+            old_left = new_left = 0
+        elif current_hunk is not None and line.startswith("\\"):
+            # "\ No newline at end of file" right after a hunk's last line.
+            current_hunk.append(line)
+            continue
+
         if line.startswith("diff --git"):
             # diff --git a/path b/path
             parts = line.strip().split()
+            old_file = None
             if len(parts) >= 4:
                 b_path = parts[3]
                 if b_path.startswith("b/"):
@@ -229,22 +267,32 @@ def apply_patch(
                     current_file = b_path
                 file_patches[current_file] = []
                 current_hunk = None
+        elif line.startswith("--- "):
+            # --- a/path, or /dev/null for a created file
+            clean = _header_path(line)
+            old_file = None if clean == "/dev/null" else (clean[2:] if clean.startswith("a/") else clean)
+            current_hunk = None
         elif line.startswith("+++ "):
-            # +++ b/path
-            clean = line.strip()[4:].strip()
-            if clean.startswith("b/"):
-                clean = clean[2:]
-            if clean != "/dev/null":
-                current_file = clean
+            # +++ b/path, or /dev/null for a deleted file
+            clean = _header_path(line)
+            if clean == "/dev/null":
+                target = old_file or current_file
+                if target:
+                    deleted_files.add(target)
+            else:
+                target = clean[2:] if clean.startswith("b/") else clean
+            if target:
+                current_file = target
                 if current_file not in file_patches:
                     file_patches[current_file] = []
-                current_hunk = None
+            current_hunk = None
         elif line.startswith("@@"):
             if current_file:
+                m = _HUNK_HEADER_RE.match(line)
+                old_left = int(m.group(2)) if m and m.group(2) is not None else 1
+                new_left = int(m.group(4)) if m and m.group(4) is not None else 1
                 current_hunk = [line]
                 file_patches[current_file].append(current_hunk)
-        elif current_hunk is not None:
-            current_hunk.append(line)
 
     if not file_patches:
         return PatchApplyResult(
@@ -288,6 +336,8 @@ def apply_patch(
                 orig_lines = f.readlines()
 
         new_lines, success, err_msg = _apply_hunks_to_lines(orig_lines, hunks)
+        if success and rel_path in deleted_files and "".join(new_lines):
+            success, err_msg = False, "File to delete still has content the patch does not remove"
         if not success:
             failed_hunks.append({"file": rel_path, "error": err_msg})
         else:
@@ -315,6 +365,10 @@ def apply_patch(
     # Apply staged contents to disk
     for rel_path, lines in staged_contents.items():
         dest = targets[rel_path]
+        if rel_path in deleted_files:
+            if dest.is_file() or dest.is_symlink():
+                dest.unlink()
+            continue
         dest.parent.mkdir(parents=True, exist_ok=True)
         with open(dest, "w", encoding="utf-8") as f:
             f.writelines(lines)
