@@ -344,3 +344,23 @@ def test_cli_abort_restores_workspace_from_begin(tmp_path):
     res = _con_guard(tmp_path, "abort", "--proposal", "never-begun")
     assert res.returncode == 1
     assert "No staged checkpoint found for proposal 'never-begun'" in res.stdout
+
+
+@pytest.mark.parametrize(
+    "workspace, rel_path",
+    [("ws", ".github/workflows/ci.yml"), ("my.gitrepos/ws", "app.py"), ("old.rollback/ws", "app.py")],
+)
+def test_occ_baseline_includes_files_outside_journal_dirs(tmp_path, workspace, rel_path):
+    root = tmp_path / workspace
+    target = root / rel_path
+    target.parent.mkdir(parents=True)
+    target.write_text("v1\n")
+    (root / ".git").mkdir()
+    (root / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
+
+    mvcc = MVCCManager(root)
+    assert ".git/HEAD" not in mvcc._committed_versions
+    tx = mvcc.begin_transaction("agent-1")
+    mvcc.stage_write(tx, rel_path, "v2\n")
+    assert mvcc.validate_and_commit(tx)["written_files"] == [rel_path]
+    assert target.read_text() == "v2\n"

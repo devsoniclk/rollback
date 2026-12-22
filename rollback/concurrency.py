@@ -46,9 +46,11 @@ class MVCCManager:
         """Indexes current disk files to establish baseline committed versions."""
         if not self.root_dir.is_dir():
             return
-        for root, _, files in os.walk(self.root_dir):
-            if ".rollback" in root or ".git" in root:
-                continue
+        for root, dirs, files in os.walk(self.root_dir):
+            # Prune by directory name. Matching ".git" anywhere in the path also
+            # skipped .github/ and every file of a workspace whose own path
+            # contains ".git" or ".rollback", so writes to them always conflicted.
+            dirs[:] = [d for d in dirs if d not in (".rollback", ".git")]
             for fname in files:
                 fpath = Path(root) / fname
                 rel = str(fpath.relative_to(self.root_dir))
