@@ -109,6 +109,9 @@ class GitBridge:
         Exports the checkpoint chain for the given branch into sequential Git commits.
         Adds co-author trailer to each commit message.
         """
+        if branch and branch not in self.session.branches:
+            raise ValueError(f"Branch '{branch}' does not exist.")
+
         self.init_git_repo()
 
         target_branch = branch if branch else self.session.current_branch

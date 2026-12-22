@@ -382,3 +382,13 @@ def test_cli_git_import_outside_repo_reports_error(workspace):
     assert "Traceback" not in res.stderr
     assert "Git import failed:" in res.stdout
     assert "not a valid Git repository" in res.stdout
+
+
+def test_cli_git_export_unknown_branch_fails(workspace):
+    (workspace / "a.txt").write_text("one\n")
+    assert _run_cli(workspace, "snapshot", "one").returncode == 0
+    res = _run_cli(workspace, "git-sync", "export", "--branch", "typo")
+    assert res.returncode == 1
+    assert "Traceback" not in res.stderr
+    assert "Git export failed: Branch 'typo' does not exist." in res.stdout
+    assert not (workspace / ".git").exists()

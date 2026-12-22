@@ -439,7 +439,11 @@ def main() -> None:
             print(f"  Rollback Branch: {st.rollback_branch} (HEAD: {st.rollback_head[:8] if st.rollback_head else 'none'})")
             print(f"  Dirty Files: {len(st.dirty_files)}")
         elif args.action == "export":
-            res = bridge.export_to_git(branch=args.branch, git_branch=args.git_branch)
+            try:
+                res = bridge.export_to_git(branch=args.branch, git_branch=args.git_branch)
+            except ValueError as e:
+                print(f"Git export failed: {e}")
+                sys.exit(1)
             print(res["message"])
         elif args.action == "import":
             try:
