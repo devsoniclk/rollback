@@ -75,3 +75,41 @@ def test_replay_engine_path_resolution() -> None:
         # Moving backward
         path_bwd = engine.resolve_path(cp3.id, cp1.id)
         assert path_bwd == [cp2.id, cp1.id]
+
+
+def test_replay_reports_content_that_does_not_match_the_checkpoint(tmp_path: Path, monkeypatch) -> None:
+    session = RollbackSession(root_dir=str(tmp_path))
+    target_file = tmp_path / "state.txt"
+    target_file.write_text("state_1")
+    cp1 = session.checkpoint(label="step_1")
+    target_file.write_text("state_2")
+    session.checkpoint(label="step_2")
+
+    # Something rewrites the file right after the restore (another process, a
+    # watcher, a broken journal); the file still exists but holds other bytes.
+    real_revert = session.revert
+
+    def revert_then_tamper(*args, **kwargs):
+        result = real_revert(*args, **kwargs)
+        target_file.write_text("tampered")
+        return result
+
+    monkeypatch.setattr(session, "revert", revert_then_tamper)
+
+    summary = session.replay(cp1.id)
+    assert summary.success is False
+    assert summary.steps[-1].verified is False
+    assert "Verification failed" in summary.message
+
+
+def test_replay_verifies_restored_content_by_hash(tmp_path: Path) -> None:
+    session = RollbackSession(root_dir=str(tmp_path))
+    target_file = tmp_path / "state.txt"
+    target_file.write_text("state_1")
+    cp1 = session.checkpoint(label="step_1")
+    target_file.write_text("state_2")
+    session.checkpoint(label="step_2")
+
+    summary = session.replay(cp1.id, step_by_step=True)
+    assert summary.success is True
+    assert all(step.verified for step in summary.steps)

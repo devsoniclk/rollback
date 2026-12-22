@@ -363,6 +363,8 @@ def main() -> None:
         except Exception as e:
             print(f"Error during replay: {e}")
             sys.exit(1)
+        if not res.success:
+            sys.exit(1)
 
     elif args.command == "mcp":
         from .mcp_server import RollbackMCPServer
