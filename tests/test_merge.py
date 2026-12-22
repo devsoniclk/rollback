@@ -173,3 +173,57 @@ def test_merge_refuses_journal_paths_outside_workspace(tmp_path):
     with pytest.raises(SecurityViolationError):
         session.merge_branch("feature")
     assert not (tmp_path / "escaped.txt").exists()
+
+
+def _diverge(tmp_path: Path, name: str, base: bytes, feat: bytes, main: bytes) -> RollbackSession:
+    session = RollbackSession(root_dir=str(tmp_path))
+    f = tmp_path / name
+    f.write_bytes(base)
+    session.checkpoint("base")
+    session.create_branch("feat")
+    session.checkout("feat")
+    f.write_bytes(feat)
+    session.checkpoint("feat change")
+    session.checkout("main")
+    f.write_bytes(main)
+    session.checkpoint("main change")
+    return session
+
+
+def test_merge_keeps_crlf_line_endings(tmp_path: Path):
+    base = b"".join(b"line%d\r\n" % i for i in range(10))
+    session = _diverge(
+        tmp_path, "win.txt", base,
+        base.replace(b"line1\r\n", b"LINE1\r\n"),
+        base.replace(b"line8\r\n", b"LINE8\r\n"),
+    )
+    res = session.merge_branch("feat")
+    assert res.status == "clean"
+    assert (tmp_path / "win.txt").read_bytes() == (
+        base.replace(b"line1\r\n", b"LINE1\r\n").replace(b"line8\r\n", b"LINE8\r\n")
+    )
+
+
+def test_merge_keeps_bytes_that_are_not_utf8(tmp_path: Path):
+    base = b"".join(b"caf\xe9 %d\n" % i for i in range(10))
+    session = _diverge(
+        tmp_path, "latin1.txt", base,
+        base.replace(b"caf\xe9 1", b"CAF\xc9 1"),
+        base.replace(b"caf\xe9 8", b"CAF\xc9 8"),
+    )
+    res = session.merge_branch("feat")
+    assert res.status == "clean"
+    assert (tmp_path / "latin1.txt").read_bytes() == (
+        base.replace(b"caf\xe9 1", b"CAF\xc9 1").replace(b"caf\xe9 8", b"CAF\xc9 8")
+    )
+
+
+def test_merge_reports_binary_files_changed_on_both_sides_as_conflicts(tmp_path: Path):
+    base = bytes(range(256)) * 4
+    main = b"\x00main" + base[5:]
+    session = _diverge(tmp_path, "blob.bin", base, base[:-5] + b"feat\x00", main)
+    res = session.merge_branch("feat")
+    assert res.status == "conflict"
+    assert res.conflicting_files == ["blob.bin"]
+    # The target branch's copy is left as it was, not a mangled text merge.
+    assert (tmp_path / "blob.bin").read_bytes() == main
