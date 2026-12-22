@@ -1,18 +1,16 @@
 from __future__ import annotations
 
 import json
-import os
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from .core import RevertPlan, RollbackSession
+from .core import RollbackSession
 from .diff import compute_diff
 from .git_bridge import GitBridge
 from .html_report import render_html_report
-from .merge import MergeConflictError, MergeEngine
 from .patch import apply_patch, export_patch
-from .witness_bridge import attest_checkpoint, attest_diff_summary
+from .witness_bridge import attest_checkpoint
 from .consensus_bridge import ConsensusGuardedSession, ConsensusVerificationError
 from .concurrency import MVCCManager, TransactionConflictError
 from .security import SecurityPolicy, SecurityViolationError

@@ -16,12 +16,12 @@ def test_html_report_generation() -> None:
         # Create files & checkpoints
         f1 = root / "app.py"
         f1.write_text("print('v1')")
-        cp1 = session.checkpoint(label="initial_app")
+        session.checkpoint(label="initial_app")
 
         f1.write_text("print('v2')")
         f2 = root / "utils.py"
         f2.write_text("def helper(): pass")
-        cp2 = session.checkpoint(label="add_utils")
+        session.checkpoint(label="add_utils")
 
         # Test in-memory rendering
         html_out = render_html_report(session, title="Test Lab Dossier")

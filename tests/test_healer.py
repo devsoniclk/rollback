@@ -2,10 +2,9 @@ import os
 import sys
 import tempfile
 from pathlib import Path
-import pytest
 
 from rollback.core import RollbackSession
-from rollback.healer import AutoHealer, DiagnosticParser, FailureClassification, HealingIncidentReport
+from rollback.healer import AutoHealer, DiagnosticParser, FailureClassification
 
 
 def test_diagnostic_parser_classification():

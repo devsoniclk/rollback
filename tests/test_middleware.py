@@ -97,7 +97,7 @@ def test_async_transactional_step_context_manager(workspace):
             f.write_text("dangerous overwrite\n")
             raise KeyError("Async check failed")
 
-    with pytest.raises(KeyKeyError if "KeyKeyError" in dir() else KeyError):
+    with pytest.raises(KeyError):
         asyncio.run(run_step())
 
     assert f.read_text() == "initial async state\n"

@@ -75,7 +75,7 @@ class TestRollbackConsensusBridge:
     def test_rejection_triggers_automatic_revert(self):
         session = create_session(root_dir=self.temp_dir)
         guarded = ConsensusGuardedSession(session, proposal_id="prop-reject-02")
-        cp_id = guarded.stage()
+        guarded.stage()
 
         # Mutate file
         with open(self.file_path, "w") as f:

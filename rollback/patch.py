@@ -46,7 +46,7 @@ def export_patch(
     """
     diff_summary = compute_diff(session, from_checkpoint, to_checkpoint)
     header = [
-        f"# Rollback Unified Patch",
+        "# Rollback Unified Patch",
         f"# From: {diff_summary.from_id}",
         f"# To: {diff_summary.to_id}",
         f"# Timestamp: {time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime())}",
@@ -90,14 +90,14 @@ def _apply_hunks_to_lines(lines: List[str], hunks: List[List[str]]) -> Tuple[Lis
         # Separate lines by operation
         expected_old: List[str] = []
         new_chunk: List[str] = []
-        for l in hunk[1:]:
-            if l.startswith(" "):
-                expected_old.append(l[1:])
-                new_chunk.append(l[1:])
-            elif l.startswith("-"):
-                expected_old.append(l[1:])
-            elif l.startswith("+"):
-                new_chunk.append(l[1:])
+        for line in hunk[1:]:
+            if line.startswith(" "):
+                expected_old.append(line[1:])
+                new_chunk.append(line[1:])
+            elif line.startswith("-"):
+                expected_old.append(line[1:])
+            elif line.startswith("+"):
+                new_chunk.append(line[1:])
 
         # Verify context match
         match_len = len(expected_old)

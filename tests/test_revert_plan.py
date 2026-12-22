@@ -1,4 +1,3 @@
-import pytest
 from pathlib import Path
 from rollback.core import RevertPlan, RollbackSession
 
@@ -8,7 +7,7 @@ def test_revert_dry_run_plan(tmp_path: Path):
 
     f1 = tmp_path / "app.py"
     f1.write_text("print('initial')")
-    cp = session.checkpoint("initial")
+    session.checkpoint("initial")
 
     # Mutate f1, create f2
     f1.write_text("print('corrupted')")

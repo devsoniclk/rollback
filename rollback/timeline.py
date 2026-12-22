@@ -7,10 +7,8 @@ rendering clean ASCII branch diagrams and structured machine-readable metadata.
 
 from __future__ import annotations
 
-import time
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 if TYPE_CHECKING:
@@ -54,7 +52,6 @@ class TimelineGraph:
         for tag_name, cp_id in tags.items():
             cp_tags.setdefault(cp_id, []).append(tag_name)
 
-        active_branch = self.session.get_current_branch()
         try:
             head_cp = self.session.get_checkpoint("HEAD")
             head_id = head_cp.id if head_cp else None

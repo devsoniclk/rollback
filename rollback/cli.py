@@ -563,11 +563,11 @@ def main() -> None:
             elif args.action == "list":
                 leases = lm.list_active()
                 if args.json:
-                    print(json.dumps([l.to_dict() for l in leases], indent=2))
+                    print(json.dumps([lease.to_dict() for lease in leases], indent=2))
                 else:
                     print(f"Active Workspace Leases ({len(leases)}):")
-                    for l in leases:
-                        print(f"  - [{l.mode.upper()}] {l.lease_id} (Agent: {l.agent_id}, TTL: {l.remaining_seconds:.0f}s, Paths: {len(l.paths)})")
+                    for lease in leases:
+                        print(f"  - [{lease.mode.upper()}] {lease.lease_id} (Agent: {lease.agent_id}, TTL: {lease.remaining_seconds:.0f}s, Paths: {len(lease.paths)})")
             elif args.action == "revoke":
                 if not args.lease_id:
                     print("Error: --lease-id required for lease revoke.")

@@ -3,9 +3,10 @@ Example: Integrating `rollback` with an autonomous coding agent loop.
 Demonstrates transactional tool execution, dry-run diff inspection, and atomic rollbacks.
 """
 
+import shutil
 import tempfile
 from pathlib import Path
-from rollback import create_session, compute_diff, transactional_tool
+from rollback import create_session, transactional_tool
 
 temp_base = tempfile.mkdtemp(prefix="rollback_example_")
 workspace_dir = Path(temp_base) / "agent_ws"
@@ -45,6 +46,5 @@ print(f"Config content after rollback: {config_file.read_text().strip()}")
 print(f"Did temp_leak.key get deleted? {not (workspace_dir / 'temp_leak.key').exists()}")
 
 # Clean up sample
-import shutil
 shutil.rmtree(workspace_dir, ignore_errors=True)
 print("\nDemonstration complete.")
