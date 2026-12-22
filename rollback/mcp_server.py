@@ -1060,9 +1060,18 @@ class RollbackMCPServer:
             }
 
         elif method == "tools/call":
-            params = req.get("params", {})
-            t_name = params.get("name", "")
-            t_args = params.get("arguments", {})
+            params = req.get("params") or {}
+            t_name = params.get("name", "") if isinstance(params, dict) else None
+            t_args = params.get("arguments") or {} if isinstance(params, dict) else None
+            if not isinstance(t_name, str) or not t_name or not isinstance(t_args, dict):
+                return {
+                    "jsonrpc": "2.0",
+                    "id": msg_id,
+                    "error": {
+                        "code": -32602,
+                        "message": "tools/call needs params with a string 'name' and an object 'arguments'",
+                    },
+                }
             try:
                 result_text = self.execute_tool(t_name, t_args)
                 return {
@@ -1107,18 +1116,37 @@ class RollbackMCPServer:
                 continue
             try:
                 req = json.loads(line)
-                resp = self.handle_request(req)
-                if resp is not None:
-                    sys.stdout.write(json.dumps(resp) + "\n")
-                    sys.stdout.flush()
             except json.JSONDecodeError:
-                err_resp = {
+                self._write_message({
                     "jsonrpc": "2.0",
                     "id": None,
                     "error": {"code": -32700, "message": "Parse error"},
+                })
+                continue
+            if not isinstance(req, dict):
+                # Batches and bare values are not requests this server accepts.
+                self._write_message({
+                    "jsonrpc": "2.0",
+                    "id": None,
+                    "error": {"code": -32600, "message": "Invalid Request: expected a JSON object"},
+                })
+                continue
+            # One bad request must not take down the server the client is using.
+            try:
+                resp = self.handle_request(req)
+            except Exception as e:
+                resp = {
+                    "jsonrpc": "2.0",
+                    "id": req.get("id"),
+                    "error": {"code": -32603, "message": f"Internal error: {e}"},
                 }
-                sys.stdout.write(json.dumps(err_resp) + "\n")
-                sys.stdout.flush()
+            if resp is not None:
+                self._write_message(resp)
+
+    @staticmethod
+    def _write_message(message: Dict[str, Any]) -> None:
+        sys.stdout.write(json.dumps(message) + "\n")
+        sys.stdout.flush()
 
 
 def main() -> None:

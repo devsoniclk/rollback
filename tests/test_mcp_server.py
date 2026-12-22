@@ -374,3 +374,32 @@ def test_mcp_server_protocol_lifecycle() -> None:
         cas_data = json.loads(cas_resp["result"]["content"][0]["text"])
         assert cas_data["status"] == "success"
         assert "cas_stats" in cas_data
+
+
+def test_mcp_server_survives_malformed_requests(tmp_path: Path, monkeypatch) -> None:
+    import io
+
+    lines = [
+        "[]",
+        '"just a string"',
+        '{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": null}',
+        '{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "rollback_status", "arguments": null}}',
+        '{"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": ["rollback_status"]}',
+        "not json",
+        '{"jsonrpc": "2.0", "id": 4, "method": "ping"}',
+    ]
+    monkeypatch.setattr(sys, "stdin", io.StringIO("\n".join(lines) + "\n"))
+    out = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", out)
+
+    RollbackMCPServer(root_dir=str(tmp_path)).run_stdio()
+
+    responses = [json.loads(line) for line in out.getvalue().splitlines()]
+    assert [r.get("id") for r in responses] == [None, None, 1, 2, 3, None, 4]
+    assert responses[0]["error"]["code"] == -32600
+    assert responses[1]["error"]["code"] == -32600
+    assert responses[2]["error"]["code"] == -32602
+    assert "result" in responses[3]
+    assert responses[4]["error"]["code"] == -32602
+    assert responses[5]["error"]["code"] == -32700
+    assert responses[6]["result"] == {}
