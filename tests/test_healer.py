@@ -104,3 +104,21 @@ def test_session_heal_integration():
         assert rep.reverted is True
         assert rep.failure_type == FailureClassification.IMPORT_ERROR
         assert f.read_text() == "X = 1\n"
+
+
+def test_auto_healer_keeps_output_of_timed_out_command(tmp_path):
+    session = RollbackSession(root_dir=str(tmp_path))
+    healer = AutoHealer(session)
+    script = (
+        "import sys, time; "
+        "print('collected 3 items', flush=True); "
+        "sys.stderr.write('slow fixture\\n'); sys.stderr.flush(); "
+        "time.sleep(30)"
+    )
+    report = healer.run_guarded([sys.executable, "-c", script], timeout_seconds=2)
+
+    assert not report.success
+    assert report.failure_type == FailureClassification.TIMEOUT_ERROR
+    assert "collected 3 items" in report.stdout
+    assert "slow fixture" in report.stderr
+    assert "timed out after 2s" in report.stderr
