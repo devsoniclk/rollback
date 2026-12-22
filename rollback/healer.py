@@ -29,6 +29,14 @@ class FailureClassification:
     UNKNOWN = "UNKNOWN"
 
 
+def _as_text(data: Union[str, bytes, None]) -> str:
+    if data is None:
+        return ""
+    if isinstance(data, bytes):
+        return data.decode("utf-8", errors="replace")
+    return data
+
+
 class DiagnosticParser:
     """Zero-dependency diagnostic analyzer for test suites, tracebacks, and compiler errors."""
 
@@ -220,8 +228,10 @@ class AutoHealer:
             exit_code = proc.returncode
         except subprocess.TimeoutExpired as exc:
             timed_out = True
-            stdout = exc.stdout or "" if isinstance(exc.stdout, str) else ""
-            stderr = (exc.stderr or "") if isinstance(exc.stderr, str) else ""
+            # On POSIX the partial output on a timeout is raw bytes even in
+            # text mode; it is what shows where the command hung, so keep it.
+            stdout = _as_text(exc.stdout)
+            stderr = _as_text(exc.stderr)
             stderr += f"\nCommand execution timed out after {timeout_seconds}s"
             exit_code = 124
         except Exception as exc:
