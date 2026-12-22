@@ -111,7 +111,9 @@ class ReplayEngine:
                 message=f"Target checkpoint '{target_id}' does not exist.",
             )
 
-        current_head = self.session.history[-1] if self.session.history else None
+        # Start from the tip of the checked out branch, which is where the
+        # workspace is, not from whichever checkpoint was created last.
+        current_head = self.session.resolve_checkpoint_id("HEAD") if self.session.history else None
 
         path = self.resolve_path(current_head, target_id)
         if not path:

@@ -113,3 +113,27 @@ def test_replay_verifies_restored_content_by_hash(tmp_path: Path) -> None:
     summary = session.replay(cp1.id, step_by_step=True)
     assert summary.success is True
     assert all(step.verified for step in summary.steps)
+
+
+def test_replay_starts_from_checked_out_branch_tip() -> None:
+    with tempfile.TemporaryDirectory() as tmpdir:
+        root = Path(tmpdir)
+        session = RollbackSession(root_dir=str(root))
+        state = root / "state.txt"
+        ids = []
+        for i in range(1, 4):
+            state.write_text(f"state_{i}")
+            ids.append(session.checkpoint(label=f"step_{i}").id)
+        cp1, cp2, cp3 = ids
+
+        # The newest checkpoint overall is cp3, but the checked out branch
+        # sits at cp1, so replaying to cp3 has to step through cp2.
+        session.create_branch("feature", from_checkpoint=cp1)
+        session.checkout("feature")
+        assert state.read_text() == "state_1"
+
+        summary = session.replay(cp3, step_by_step=True)
+        assert summary.success is True
+        assert [s.to_checkpoint_id for s in summary.steps] == [cp2, cp3]
+        assert summary.steps[0].from_checkpoint_id == cp1
+        assert state.read_text() == "state_3"

@@ -412,3 +412,26 @@ def test_readme_lists_every_mcp_tool(tmp_path: Path) -> None:
     missing = [name for name in tools if f"- `{name}`:" not in readme]
     assert missing == []
     assert f"({len(tools)} tools)" in readme
+
+
+def test_mcp_status_reports_checked_out_branch_tip() -> None:
+    with tempfile.TemporaryDirectory() as tmpdir:
+        server = RollbackMCPServer(root_dir=tmpdir)
+        session = server.session
+        (Path(tmpdir) / "a.txt").write_text("one")
+        cp1 = session.checkpoint("one")
+        (Path(tmpdir) / "a.txt").write_text("two")
+        session.checkpoint("two")
+        session.create_branch("feature", from_checkpoint=cp1.id)
+        session.checkout("feature")
+
+        resp = server.handle_request({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": "rollback_status", "arguments": {}},
+        })
+        assert resp is not None
+        status = json.loads(resp["result"]["content"][0]["text"])
+        assert status["current_branch"] == "feature"
+        assert status["head_checkpoint"] == cp1.id

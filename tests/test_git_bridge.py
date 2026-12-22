@@ -35,3 +35,17 @@ def test_git_bridge_export_and_import(tmp_path: Path):
     bridge2 = GitBridge(session2)
     cids = bridge2.import_from_git(max_commits=5)
     assert len(cids) >= 1
+
+
+def test_git_bridge_status_reports_checked_out_branch_tip(tmp_path: Path):
+    session = RollbackSession(root_dir=str(tmp_path))
+    (tmp_path / "a.txt").write_text("one")
+    cp1 = session.checkpoint("one")
+    (tmp_path / "a.txt").write_text("two")
+    session.checkpoint("two")
+    session.create_branch("feature", from_checkpoint=cp1.id)
+    session.checkout("feature")
+
+    status = GitBridge(session).get_status()
+    assert status.rollback_branch == "feature"
+    assert status.rollback_head == cp1.id
