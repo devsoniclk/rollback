@@ -56,6 +56,22 @@ def _read_content(path: Optional[str]) -> List[str]:
         return []
 
 
+def _unified_diff(a: List[str], b: List[str], fromfile: str, tofile: str) -> str:
+    """Unified diff text that stays valid when a file has no final newline.
+
+    difflib emits such a last line without its line break, which glues it to the
+    next diff line. Patch tools expect the line break followed by the
+    "\\ No newline at end of file" marker instead.
+    """
+    out: List[str] = []
+    for line in difflib.unified_diff(a, b, fromfile=fromfile, tofile=tofile):
+        if line.endswith("\n"):
+            out.append(line)
+        else:
+            out.append(line + "\n\\ No newline at end of file\n")
+    return "".join(out)
+
+
 def compute_diff(
     session: RollbackSession,
     from_checkpoint: Union[Checkpoint, str],
@@ -101,14 +117,14 @@ def compute_diff(
             # File added
             src2 = s2.backup_path if (s2 and s2.backup_path) else str(session.root / rel_path)
             lines2 = _read_content(src2)
-            patch = "".join(difflib.unified_diff([], lines2, fromfile="/dev/null", tofile=f"b/{rel_path}"))
+            patch = _unified_diff([], lines2, fromfile="/dev/null", tofile=f"b/{rel_path}")
             deltas.append(FileDelta(path=rel_path, change_type="added", lines_added=len(lines2), lines_deleted=0, patch=patch))
 
         elif exists1 and not exists2:
             # File deleted
             src1 = s1.backup_path if s1 else None
             lines1 = _read_content(src1)
-            patch = "".join(difflib.unified_diff(lines1, [], fromfile=f"a/{rel_path}", tofile="/dev/null"))
+            patch = _unified_diff(lines1, [], fromfile=f"a/{rel_path}", tofile="/dev/null")
             deltas.append(FileDelta(path=rel_path, change_type="deleted", lines_added=0, lines_deleted=len(lines1), patch=patch))
 
         elif exists1 and exists2:
@@ -128,7 +144,7 @@ def compute_diff(
                 elif line.startswith("-") and not line.startswith("---"):
                     deleted += 1
 
-            patch = "".join(difflib.unified_diff(lines1, lines2, fromfile=f"a/{rel_path}", tofile=f"b/{rel_path}"))
+            patch = _unified_diff(lines1, lines2, fromfile=f"a/{rel_path}", tofile=f"b/{rel_path}")
             deltas.append(FileDelta(path=rel_path, change_type="modified", lines_added=added, lines_deleted=deleted, patch=patch))
 
     return DiffSummary(from_id=from_cp.id, to_id=to_id, total_files_changed=len(deltas), files=deltas)
