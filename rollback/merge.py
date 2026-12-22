@@ -233,9 +233,10 @@ class MergeEngine:
                 dest = self.session.root / p
                 if src_exists:
                     dest.parent.mkdir(parents=True, exist_ok=True)
-                    src_blob = s_src.backup_path if (s_src and s_src.backup_path) else None
-                    if src_blob and Path(src_blob).exists():
-                        dest.write_bytes(Path(src_blob).read_bytes())
+                    src_blob = self.session._blob_path_for(s_src) if s_src else None
+                    if src_blob is None:
+                        raise RuntimeError(f"Corrupted journal: backup blob missing for {p}")
+                    dest.write_bytes(src_blob.read_bytes())
                     merged_files.append(p)
                 else:
                     if dest.exists():
@@ -250,9 +251,11 @@ class MergeEngine:
                 continue
 
             # Both exist with different hashes -> line merge
-            anc_blob = s_anc.backup_path if (s_anc and anc_exists) else None
-            src_blob = s_src.backup_path if (s_src and src_exists) else None
-            tgt_blob = s_tgt.backup_path if (s_tgt and tgt_exists) else None
+            anc_blob = self.session._blob_path_for(s_anc) if (s_anc and anc_exists) else None
+            src_blob = self.session._blob_path_for(s_src) if (s_src and src_exists) else None
+            tgt_blob = self.session._blob_path_for(s_tgt) if (s_tgt and tgt_exists) else None
+            if (anc_exists and anc_blob is None) or src_blob is None or tgt_blob is None:
+                raise RuntimeError(f"Corrupted journal: backup blob missing for {p}")
 
             lines_anc = _read_lines(anc_blob)
             lines_src = _read_lines(src_blob)
