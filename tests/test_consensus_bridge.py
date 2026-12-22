@@ -184,6 +184,37 @@ class TestRollbackConsensusBridge:
         with open(self.file_path, "r") as f:
             assert "stable" in f.read()
 
+    @pytest.mark.parametrize(
+        "cert",
+        [
+            # NaN compares false against everything, so no vote was needed.
+            {"is_finalized": True, "quorum_threshold": float("nan")},
+            {"is_finalized": True, "quorum_threshold": 2, "committed_weight": float("nan"),
+             "precommits": [{"agent_id": "a", "weight": float("nan")}]},
+            {"is_finalized": True, "quorum_threshold": 2, "committed_weight": "5"},
+            {"is_finalized": True, "quorum_threshold": 1, "committed_weight": 1,
+             "precommits": [{"agent_id": "a", "weight": "1"}]},
+            {"is_finalized": True, "quorum_threshold": 1, "committed_weight": 1,
+             "slashed_agents": [{}], "precommits": []},
+            [{"is_finalized": True}],
+            "finalized",
+        ],
+    )
+    def test_malformed_certificate_is_rejected_and_reverted(self, cert):
+        session = create_session(root_dir=self.temp_dir)
+        guarded = ConsensusGuardedSession(session, proposal_id="prop-malformed-06")
+        guarded.stage()
+
+        with open(self.file_path, "w") as f:
+            f.write("{\"unapproved\": true}\n")
+
+        with pytest.raises(ConsensusVerificationError, match="Consensus quorum rejected"):
+            guarded.verify_and_commit(cert)
+
+        assert guarded.is_aborted
+        with open(self.file_path, "r") as f:
+            assert "stable" in f.read()
+
 
 class TestRollbackConcurrencyOCC:
 
