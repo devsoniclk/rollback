@@ -98,3 +98,43 @@ def test_shadow_clone_error_cases_and_persistence() -> None:
         new_manager = ShadowCloneManager(session)
         assert new_manager.get_hypothesis("timeout-hyp") is not None
         assert new_manager.get_hypothesis("timeout-hyp").status == "evaluated"
+
+
+@pytest.mark.parametrize("bad_id", ["../..", "..", "../outside", "<absolute>", "a/b", ""])
+def test_create_hypothesis_rejects_ids_that_leave_the_shadow_dir(tmp_path: Path, bad_id: str) -> None:
+    root = tmp_path / "ws"
+    root.mkdir()
+    keep = root / "important.py"
+    keep.write_text("keep me\n")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "data.txt").write_text("not yours\n")
+    session = RollbackSession(str(root))
+    if bad_id == "<absolute>":
+        bad_id = str(outside)
+
+    with pytest.raises(ValueError, match="Invalid hypothesis id"):
+        session.shadow_manager.create_hypothesis(bad_id)
+
+    assert keep.read_text() == "keep me\n"
+    assert (outside / "data.txt").exists()
+
+
+def test_discard_never_removes_a_directory_outside_the_shadow_dir(tmp_path: Path) -> None:
+    root = tmp_path / "ws"
+    root.mkdir()
+    (root / "app.py").write_text("x = 1\n")
+    victim = tmp_path / "victim"
+    victim.mkdir()
+    (victim / "data.txt").write_text("keep\n")
+    session = RollbackSession(str(root))
+    manager = session.shadow_manager
+    hyp = manager.create_hypothesis("try-1")
+
+    # Tampered metadata points the clone at an unrelated directory.
+    hyp.shadow_path = str(victim)
+    manager._save_metadata()
+
+    with pytest.raises(ValueError):
+        ShadowCloneManager(session).discard_hypothesis("try-1")
+    assert (victim / "data.txt").exists()

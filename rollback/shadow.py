@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -81,6 +82,34 @@ class ShadowCloneManager:
         self._hypotheses: Dict[str, ShadowHypothesis] = {}
         self._load_metadata()
 
+    _ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
+    def _shadow_dir(self, hypothesis_id: str) -> Path:
+        """Directory of a shadow clone, always a direct child of ``shadows_dir``.
+
+        The id becomes a directory name that is wiped and recreated, so ids such
+        as "../.." or an absolute path would otherwise delete the workspace (or
+        any other directory) instead of a shadow clone.
+        """
+        if (
+            not isinstance(hypothesis_id, str)
+            or not self._ID_RE.fullmatch(hypothesis_id)
+            or ".." in hypothesis_id
+        ):
+            raise ValueError(
+                f"Invalid hypothesis id {hypothesis_id!r}: use letters, digits, '.', '_' and '-'"
+            )
+        return self.shadows_dir / hypothesis_id
+
+    def _stored_shadow_dir(self, hyp: ShadowHypothesis) -> Path:
+        """The clone directory recorded for ``hyp``, refused if it is not inside ``shadows_dir``."""
+        path = Path(hyp.shadow_path)
+        if path.resolve().parent != self.shadows_dir.resolve():
+            raise ValueError(
+                f"Shadow path '{hyp.shadow_path}' for '{hyp.hypothesis_id}' is outside '{self.shadows_dir}'"
+            )
+        return path
+
     def _load_metadata(self) -> None:
         if not self.metadata_file.exists():
             return
@@ -103,10 +132,11 @@ class ShadowCloneManager:
         metadata: Optional[Dict[str, Any]] = None,
     ) -> ShadowHypothesis:
         """Create an ephemeral shadow clone copying current workspace files."""
+        shadow_path = self._shadow_dir(hypothesis_id)
+
         # Ensure a base checkpoint exists
         base_cp = self.session.create_checkpoint(f"shadow_base_{hypothesis_id}")
 
-        shadow_path = self.shadows_dir / hypothesis_id
         if shadow_path.exists():
             shutil.rmtree(shadow_path)
         shadow_path.mkdir(parents=True, exist_ok=True)
@@ -151,7 +181,7 @@ class ShadowCloneManager:
         if not hyp:
             raise KeyError(f"Shadow hypothesis '{hypothesis_id}' not found")
 
-        shadow_path = Path(hyp.shadow_path)
+        shadow_path = self._stored_shadow_dir(hyp)
         if not shadow_path.exists():
             raise FileNotFoundError(f"Shadow directory '{shadow_path}' does not exist")
 
@@ -220,7 +250,7 @@ class ShadowCloneManager:
         if not hyp:
             raise KeyError(f"Shadow hypothesis '{hypothesis_id}' not found")
 
-        shadow_path = Path(hyp.shadow_path)
+        shadow_path = self._stored_shadow_dir(hyp)
         if not shadow_path.exists():
             raise FileNotFoundError(f"Shadow path does not exist: {shadow_path}")
 
@@ -261,7 +291,7 @@ class ShadowCloneManager:
         if not hyp:
             return False
 
-        shadow_path = Path(hyp.shadow_path)
+        shadow_path = self._stored_shadow_dir(hyp)
         if shadow_path.exists():
             shutil.rmtree(shadow_path, ignore_errors=True)
 
