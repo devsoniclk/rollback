@@ -233,8 +233,22 @@ class RollbackSession:
             return False
         return True
 
-    def scan_workspace(self, target_files: Optional[List[str]] = None) -> Dict[str, FileState]:
-        """Scans workspace or target files and records current state."""
+    def _record_file(self, filepath: Path, store_blobs: bool) -> Tuple[str, int, int, Optional[str]]:
+        if store_blobs:
+            return self._snapshot_file(filepath)
+        digest, size, mode = self._hash_file(filepath)
+        return digest, size, mode, None
+
+    def scan_workspace(
+        self,
+        target_files: Optional[List[str]] = None,
+        store_blobs: bool = True,
+    ) -> Dict[str, FileState]:
+        """Scans workspace or target files and records current state.
+
+        With ``store_blobs=False`` files are only hashed, so comparisons such
+        as plans, drift scans and diffs leave the journal untouched.
+        """
         states: Dict[str, FileState] = {}
 
         if target_files:
@@ -250,7 +264,7 @@ class RollbackSession:
                 if self._should_ignore(Path(rel)):
                     continue
                 if p.exists() and p.is_file():
-                    digest, size, mode, backup = self._snapshot_file(p)
+                    digest, size, mode, backup = self._record_file(p, store_blobs)
                     states[rel] = FileState(path=rel, exists=True, sha256=digest, size=size, mode=mode, backup_path=backup)
                 else:
                     states[rel] = FileState(path=rel, exists=False)
@@ -271,7 +285,7 @@ class RollbackSession:
                 if self._should_ignore(Path(rel)):
                     continue
                 try:
-                    digest, size, mode, backup = self._snapshot_file(p)
+                    digest, size, mode, backup = self._record_file(p, store_blobs)
                     states[rel] = FileState(path=rel, exists=True, sha256=digest, size=size, mode=mode, backup_path=backup)
                 except (PermissionError, FileNotFoundError):
                     continue
@@ -379,7 +393,7 @@ class RollbackSession:
         if not cp:
             raise ValueError(f"Checkpoint '{cid}' does not exist.")
 
-        current_states = self.scan_workspace()
+        current_states = self.scan_workspace(store_blobs=False)
         files_to_restore = []
         files_to_delete = []
         files_to_resurrect = []
@@ -428,7 +442,7 @@ class RollbackSession:
         if not cp:
             raise ValueError(f"Checkpoint '{cid}' does not exist.")
 
-        current_states = self.scan_workspace()
+        current_states = self.scan_workspace(store_blobs=False)
         actions: Dict[str, str] = {}
 
         # Phase 1: validate every path and locate every blob before touching disk, so a
