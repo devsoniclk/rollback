@@ -1,3 +1,4 @@
+import os
 import shutil
 import tempfile
 from pathlib import Path
@@ -185,3 +186,23 @@ def test_selective_ignores_backup_path_outside_journal(temp_workspace, tmp_path_
 
     session.revert_file(cp.id, "notes.txt")
     assert f.read_text() == "v1\n"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permission bits")
+def test_selective_revert_restores_permission_only_change(temp_workspace):
+    session = RollbackSession(root_dir=str(temp_workspace))
+    script = temp_workspace / "run.sh"
+    script.write_text("#!/bin/sh\necho hi\n")
+    script.chmod(0o755)
+    cp = session.checkpoint(label="executable")
+
+    script.chmod(0o644)  # content unchanged, executable bit dropped
+
+    engine = SelectiveRevertEngine(session)
+    plan = engine.plan_selective_revert(cp.id, ["run.sh"])
+    assert plan.files_to_restore == ["run.sh"]
+
+    res = engine.revert_files(cp.id, ["run.sh"], backup_checkpoint=False)
+    assert res["files_affected"] == {"run.sh": "restore"}
+    assert script.stat().st_mode & 0o777 == 0o755
+    assert script.read_text() == "#!/bin/sh\necho hi\n"
