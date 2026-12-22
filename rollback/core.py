@@ -355,9 +355,14 @@ class RollbackSession:
         if target in self.history:
             return target
 
-        for cid in self.history:
-            if cid.startswith(target):
-                return cid
+        matches = [cid for cid in self.history if target and cid.startswith(target)]
+        if len(matches) == 1:
+            return matches[0]
+        if matches:
+            raise ValueError(
+                f"Checkpoint prefix '{target}' is ambiguous: it matches "
+                f"{len(matches)} checkpoints. Use a longer prefix or the full ID."
+            )
 
         raise ValueError(f"Checkpoint or tag/branch '{target}' not found in history.")
 
