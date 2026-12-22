@@ -447,14 +447,18 @@ class RollbackSession:
         blocking_dirs: List[Tuple[str, Path]] = []
         for rel_path, state in cp.files.items():
             target_file = self._safe_workspace_path(rel_path)
-            if self.security_policy:
-                self.security_policy.validate_target_path(target_file)
+            curr = current_states.get(rel_path)
 
+            # The policy guards files this revert would change. A protected file
+            # that is already in its recorded state (an untouched .env) must not
+            # block reverting everything else.
             if not state.exists:
-                removals.append((rel_path, target_file))
+                if curr and curr.exists:
+                    if self.security_policy:
+                        self.security_policy.validate_target_path(target_file)
+                    removals.append((rel_path, target_file))
                 continue
 
-            curr = current_states.get(rel_path)
             if (
                 curr
                 and curr.exists
@@ -463,6 +467,8 @@ class RollbackSession:
             ):
                 continue
 
+            if self.security_policy:
+                self.security_policy.validate_target_path(target_file)
             blob = self._blob_path_for(state)
             if blob is None:
                 raise RuntimeError(f"Corrupted journal: backup blob missing for {rel_path}")
