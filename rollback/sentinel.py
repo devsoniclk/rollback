@@ -129,6 +129,21 @@ class WorkspaceSentinel:
 
             curr = current_states.get(rel_path)
             if not cp_file.exists:
+                # Recorded as absent (a scoped checkpoint's target that did not
+                # exist yet) but present now: a new file since HEAD.
+                if curr is not None and curr.exists:
+                    untracked_files.append(rel_path)
+                    drift_files.append(
+                        DriftFile(
+                            path=rel_path,
+                            status="untracked",
+                            current_size=curr.size,
+                            checkpoint_size=0,
+                            size_delta=curr.size,
+                            current_sha256=curr.sha256,
+                        )
+                    )
+                    total_delta_bytes += curr.size
                 continue
 
             if curr is None or not curr.exists:
@@ -160,9 +175,12 @@ class WorkspaceSentinel:
                 )
                 total_delta_bytes += abs(delta)
 
-        # 2. Check for untracked files
+        # 2. Check for untracked files. A partial HEAD checkpoint never looked at
+        # files outside its target list, so it says nothing about them.
         for rel_path, curr in current_states.items():
             if filter_paths and rel_path not in filter_paths:
+                continue
+            if head_cp.partial:
                 continue
 
             if curr.exists and rel_path not in head_cp.files:
