@@ -151,6 +151,11 @@ Exposed MCP tools:
 - `rollback_promote_shadow`: Atomically promote winning shadow hypothesis to main workspace.
 - `rollback_timeline_graph`: Render ASCII timeline DAG or JSON metadata of checkpoints and branches.
 - `rollback_cas_stats`: Query Content-Addressed Storage deduplication statistics and savings.
+- `rollback_attest_checkpoint`: Attest a checkpoint as an `agent-witness` deliberation step or receipt.
+- `rollback_consensus_guard_begin`: Begin a consensus-guarded transaction that needs multi-agent BFT approval before commit.
+- `rollback_consensus_guard_commit`: Commit a consensus-guarded transaction with a verified BFT certificate.
+- `rollback_consensus_guard_abort`: Abort a consensus-guarded transaction and restore the baseline workspace.
+- `rollback_occ_transaction`: Run an optimistic concurrency control transaction across several files with conflict detection.
 
 Every file path an agent passes to these tools (report and patch files, sandbox and transaction writes) is resolved from the workspace root given to `--root`. Paths that leave the workspace, follow a symlink out of it, or name a protected file such as `.env` or a private key are refused.
 
