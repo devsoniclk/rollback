@@ -347,3 +347,38 @@ def test_cli_lifecycle(workspace):
     assert res_occ.returncode == 0
     assert "MVCC Concurrency Manager" in res_occ.stdout
 
+
+
+def _run_cli(workspace, *args):
+    repo_root = Path(__file__).parent.parent
+    return subprocess.run(
+        [sys.executable, "-m", "rollback.cli", *args, "--root", str(workspace)],
+        cwd=str(repo_root),
+        capture_output=True,
+        text=True,
+        env={"PYTHONPATH": str(repo_root)},
+    )
+
+
+def test_cli_branch_create_reports_errors_without_traceback(workspace):
+    res = _run_cli(workspace, "branch", "create", "feature")
+    assert res.returncode == 1
+    assert "Traceback" not in res.stderr
+    assert "Error creating branch 'feature': No checkpoints exist" in res.stdout
+
+    (workspace / "a.txt").write_text("one\n")
+    assert _run_cli(workspace, "snapshot", "one").returncode == 0
+    res = _run_cli(workspace, "branch", "create", "feature", "--from-cp", "missing")
+    assert res.returncode == 1
+    assert "Traceback" not in res.stderr
+    assert "'missing' not found" in res.stdout
+
+
+def test_cli_git_import_outside_repo_reports_error(workspace):
+    if subprocess.run(["git", "-C", str(workspace), "rev-parse"], capture_output=True).returncode == 0:
+        pytest.skip("temporary directory is inside a git work tree")
+    res = _run_cli(workspace, "git-sync", "import")
+    assert res.returncode == 1
+    assert "Traceback" not in res.stderr
+    assert "Git import failed:" in res.stdout
+    assert "not a valid Git repository" in res.stdout

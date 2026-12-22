@@ -283,7 +283,11 @@ def main() -> None:
                 mark = "*" if b_name == b_info["current"] else " "
                 print(f"  {mark} {b_name} -> {b_cid}")
         else:
-            cid = session.create_branch(args.name, from_checkpoint=args.from_cp)
+            try:
+                cid = session.create_branch(args.name, from_checkpoint=args.from_cp)
+            except ValueError as e:
+                print(f"Error creating branch '{args.name}': {e}")
+                sys.exit(1)
             print(f"Created branch '{args.name}' pointing to {cid}.")
 
     elif args.command == "checkout":
@@ -438,7 +442,11 @@ def main() -> None:
             res = bridge.export_to_git(branch=args.branch, git_branch=args.git_branch)
             print(res["message"])
         elif args.action == "import":
-            cids = bridge.import_from_git(max_commits=args.max_commits)
+            try:
+                cids = bridge.import_from_git(max_commits=args.max_commits)
+            except ValueError as e:
+                print(f"Git import failed: {e}")
+                sys.exit(1)
             print(f"Imported {len(cids)} commit(s) into rollback checkpoints.")
 
     elif args.command == "revert-file":
