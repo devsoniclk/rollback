@@ -45,16 +45,22 @@ class MergeResult:
 
 
 def _read_lines(path: Optional[str | Path]) -> List[str]:
+    # Bytes that are not UTF-8 survive as surrogates and line endings are
+    # kept as they are, so a merged file is written back byte for byte.
+    return _read_bytes(path).decode("utf-8", errors="surrogateescape").splitlines(keepends=True)
+
+
+def _read_bytes(path: Optional[str | Path]) -> bytes:
     if not path:
-        return []
-    p = Path(path)
-    if not p.exists():
-        return []
+        return b""
     try:
-        with open(p, "r", encoding="utf-8", errors="replace") as f:
-            return f.readlines()
-    except Exception:
-        return []
+        return Path(path).read_bytes()
+    except OSError:
+        return b""
+
+
+def _is_binary(data: bytes) -> bool:
+    return b"\0" in data
 
 
 def merge_chunks_3way(
@@ -268,6 +274,12 @@ class MergeEngine:
             if (anc_exists and anc_blob is None) or src_blob is None or tgt_blob is None:
                 raise RuntimeError(f"Corrupted journal: backup blob missing for {p}")
 
+            if any(_is_binary(_read_bytes(b)) for b in (anc_blob, src_blob, tgt_blob)):
+                # A line merge would corrupt binary content. Keep the target's
+                # copy in place and report the file as conflicting.
+                conflicts.append(p)
+                continue
+
             lines_anc = _read_lines(anc_blob)
             lines_src = _read_lines(src_blob)
             lines_tgt = _read_lines(tgt_blob)
@@ -282,8 +294,7 @@ class MergeEngine:
 
             dest = self._merge_target(p)
             dest.parent.mkdir(parents=True, exist_ok=True)
-            with open(dest, "w", encoding="utf-8") as f:
-                f.writelines(merged_lines)
+            dest.write_bytes("".join(merged_lines).encode("utf-8", errors="surrogateescape"))
 
             if conflict:
                 conflicts.append(p)
