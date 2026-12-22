@@ -61,14 +61,36 @@ class ConsensusGuardedSession:
         self.is_committed = False
         self.is_aborted = False
 
-        # Compute initial baseline digest
-        h = hashlib.sha256()
-        h.update(self.proposal_id.encode())
-        h.update(cp.id.encode())
-        self.trajectory_digest = h.hexdigest()
+        self.trajectory_digest = self._baseline_digest(cp.id)
 
         self._record_audit("stage", {"checkpoint_id": cp.id, "trajectory_digest": self.trajectory_digest})
         return cp.id
+
+    def resume(self) -> str:
+        """
+        Picks up the baseline checkpoint that an earlier stage() with the default
+        label made for this proposal, for example in another process.
+        Returns the checkpoint ID.
+        """
+        label = f"consensus-guard:{self.proposal_id}"
+        for cid in reversed(self.session.history):
+            cp = self.session.get_checkpoint(cid)
+            if cp and cp.label == label:
+                self.staged_checkpoint_id = cid
+                self.is_committed = False
+                self.is_aborted = False
+                self.trajectory_digest = self._baseline_digest(cid)
+                self._record_audit("resume", {"checkpoint_id": cid, "trajectory_digest": self.trajectory_digest})
+                return cid
+        raise ConsensusVerificationError(
+            f"No staged checkpoint found for proposal '{self.proposal_id}'."
+        )
+
+    def _baseline_digest(self, checkpoint_id: str) -> str:
+        h = hashlib.sha256()
+        h.update(self.proposal_id.encode())
+        h.update(checkpoint_id.encode())
+        return h.hexdigest()
 
     def verify_and_commit(
         self,

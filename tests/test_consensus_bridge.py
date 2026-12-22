@@ -300,3 +300,47 @@ class TestRollbackMCPServerV10:
         }))
         assert res["status"] == "success"
         assert "occ_doc.txt" in res["transaction"]["written_files"]
+
+
+def _con_guard(root, *args):
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    repo_root = Path(__file__).parent.parent
+    return subprocess.run(
+        [sys.executable, "-m", "rollback.cli", "con-guard", *args, "--root", str(root)],
+        cwd=str(repo_root), capture_output=True, text=True, env={"PYTHONPATH": str(repo_root)},
+    )
+
+
+def test_cli_rejected_commit_restores_workspace_from_begin(tmp_path):
+    import json
+
+    target = tmp_path / "ws" / "config.json"
+    target.parent.mkdir()
+    target.write_text('{"status": "stable"}\n')
+    cert = tmp_path / "cert.json"
+    cert.write_text(json.dumps({"is_finalized": False}))
+
+    assert _con_guard(target.parent, "begin", "--proposal", "p1").returncode == 0
+    target.write_text('{"status": "unapproved"}\n')
+    res = _con_guard(target.parent, "commit", "--proposal", "p1", "--cert", str(cert))
+    assert res.returncode == 1
+    assert "Consensus verification failed" in res.stdout
+    assert "stable" in target.read_text()
+
+
+def test_cli_abort_restores_workspace_from_begin(tmp_path):
+    target = tmp_path / "config.json"
+    target.write_text('{"status": "stable"}\n')
+
+    assert _con_guard(tmp_path, "begin", "--proposal", "p2").returncode == 0
+    target.write_text('{"status": "faulty"}\n')
+    res = _con_guard(tmp_path, "abort", "--proposal", "p2")
+    assert res.returncode == 0
+    assert "stable" in target.read_text()
+
+    res = _con_guard(tmp_path, "abort", "--proposal", "never-begun")
+    assert res.returncode == 1
+    assert "No staged checkpoint found for proposal 'never-begun'" in res.stdout

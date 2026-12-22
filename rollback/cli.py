@@ -757,9 +757,10 @@ def main() -> None:
                 sys.exit(1)
             with open(args.cert, "r") as f:
                 cert = json.load(f)
-            # Find staged checkpoint matching proposal
-            cp_id = guarded.stage()  # or verify staged
             try:
+                # Use the baseline 'begin' recorded, so a rejected certificate
+                # restores the workspace from before the proposal.
+                guarded.resume()
                 res = guarded.verify_and_commit(cert)
                 if args.json:
                     print(json.dumps({"status": "committed", "result": res}))
@@ -774,7 +775,11 @@ def main() -> None:
             if args.evidence:
                 with open(args.evidence, "r") as f:
                     evidence = json.load(f)
-            guarded.stage()
+            try:
+                guarded.resume()
+            except ConsensusVerificationError as e:
+                print(f"Abort failed: {e}")
+                sys.exit(1)
             res = guarded.abort_on_fault(evidence)
             if args.json:
                 print(json.dumps({"status": "aborted", "result": res}))
