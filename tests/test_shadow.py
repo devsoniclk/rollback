@@ -138,3 +138,26 @@ def test_discard_never_removes_a_directory_outside_the_shadow_dir(tmp_path: Path
     with pytest.raises(ValueError):
         ShadowCloneManager(session).discard_hypothesis("try-1")
     assert (victim / "data.txt").exists()
+
+
+def test_promote_applies_files_the_hypothesis_deleted(tmp_path: Path) -> None:
+    session = RollbackSession(str(tmp_path))
+    (tmp_path / "keep.py").write_text("keep = True\n")
+    (tmp_path / "legacy.py").write_text("old = True\n")
+    (tmp_path / "edited.py").write_text("v1\n")
+    session.checkpoint("start")
+
+    manager = session.shadow_manager
+    hyp = manager.create_hypothesis("drop-legacy")
+    shadow = Path(hyp.shadow_path)
+    (shadow / "legacy.py").unlink()
+    (shadow / "edited.py").unlink()
+
+    # The main workspace changed edited.py after the clone was made.
+    (tmp_path / "edited.py").write_text("v2 from main\n")
+
+    res = manager.promote_hypothesis("drop-legacy")
+    assert res["deleted_files"] == ["legacy.py"]
+    assert not (tmp_path / "legacy.py").exists()
+    assert (tmp_path / "keep.py").exists()
+    assert (tmp_path / "edited.py").read_text() == "v2 from main\n"

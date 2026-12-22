@@ -266,6 +266,8 @@ class ShadowCloneManager:
                 shutil.copy2(sh_file, dest)
                 promoted_files.append(str(rel))
 
+        deleted_files = self._promote_deletions(hyp, shadow_path)
+
         cp_id = None
         if create_checkpoint:
             cp = self.session.create_checkpoint(
@@ -281,9 +283,42 @@ class ShadowCloneManager:
             "hypothesis_id": hypothesis_id,
             "promoted_files_count": len(promoted_files),
             "promoted_files": promoted_files,
+            "deleted_files": deleted_files,
             "checkpoint_id": cp_id,
             "status": "promoted",
         }
+
+    def _promote_deletions(self, hyp: ShadowHypothesis, shadow_path: Path) -> List[str]:
+        """Removes workspace files that the hypothesis deleted from its clone.
+
+        A file that existed when the clone was made and is gone from the clone was
+        deleted by the hypothesis. It is removed from the workspace only if the
+        workspace copy is still the one the clone started from, so edits made in
+        the main workspace meanwhile are never thrown away.
+        """
+        try:
+            base_cp = self.session.get_checkpoint(hyp.base_checkpoint_id)
+        except ValueError:
+            base_cp = None
+        if base_cp is None:
+            return []
+
+        deleted: List[str] = []
+        for rel_path, state in sorted(base_cp.files.items()):
+            if not state.exists or not state.sha256:
+                continue
+            if any(part in self.IGNORE_PATTERNS for part in Path(rel_path).parts):
+                continue
+            if (shadow_path / rel_path).exists():
+                continue
+            dest = self.session._safe_workspace_path(rel_path)
+            if not dest.is_file() or dest.is_symlink():
+                continue
+            digest, _, _ = self.session._hash_file(dest)
+            if digest == state.sha256:
+                dest.unlink()
+                deleted.append(rel_path)
+        return deleted
 
     def discard_hypothesis(self, hypothesis_id: str) -> bool:
         """Removes the shadow clone directory and cleans up metadata."""
