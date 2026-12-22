@@ -98,3 +98,21 @@ def test_timeline_head_label_names_checked_out_branch() -> None:
         ascii_out = session.timeline.render_ascii()
         assert "HEAD -> feature-x" in ascii_out
         assert "HEAD -> main" not in ascii_out
+
+
+def test_timeline_parents_follow_branches() -> None:
+    with tempfile.TemporaryDirectory() as tmpdir:
+        session = RollbackSession(tmpdir)
+        f = Path(tmpdir) / "file1.txt"
+        f.write_text("one\n")
+        cp1 = session.checkpoint("main 1")
+        f.write_text("two\n")
+        cp2 = session.checkpoint("main 2")
+
+        session.create_branch("feature-x", from_checkpoint=cp1.id)
+        session.checkout("feature-x")
+        f.write_text("feature\n")
+        cp3 = session.checkpoint("feature 1")
+
+        parents = {n.checkpoint_id: n.parent_id for n in session.timeline.build_nodes()}
+        assert parents == {cp1.id: None, cp2.id: cp1.id, cp3.id: cp1.id}
