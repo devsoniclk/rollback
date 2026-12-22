@@ -474,7 +474,9 @@ def main() -> None:
         import json
         paths = [args.path] if args.path else None
         try:
-            report = session.check_integrity(paths=paths, strict=args.strict)
+            # Evaluate without raising so the report is printed, in JSON when
+            # asked, before --strict sets the exit code.
+            report = session.check_integrity(paths=paths, strict=False)
             if args.json:
                 print(json.dumps(report.to_dict(), indent=2))
             else:
@@ -598,7 +600,9 @@ def main() -> None:
         try:
             ig = session.invariant_gate
             if args.action == "test":
-                report = ig.evaluate(strict=args.strict)
+                # Evaluate without raising so the report, and which rules
+                # failed, is printed before --strict sets the exit code.
+                report = ig.evaluate(strict=False)
                 if args.json:
                     print(json.dumps(report.to_dict(), indent=2))
                 else:
@@ -609,8 +613,8 @@ def main() -> None:
                         for v in report.violations:
                             loc = f" in {v.file_path}" if v.file_path else ""
                             print(f"  - [{v.severity.upper()}] {v.rule_name}{loc}: {v.message}")
-                    if not report.passed and args.strict:
-                        sys.exit(1)
+                if not report.passed and args.strict:
+                    sys.exit(1)
             elif args.action == "add":
                 if not args.name or not args.pattern:
                     print("Error: --name and --pattern required for invariant add.")

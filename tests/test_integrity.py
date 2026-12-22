@@ -98,3 +98,20 @@ def test_workspace_audit_and_strict_mode(temp_workspace):
 
     with pytest.raises(IntegrityError):
         IntegrityGate.check_workspace(root_dir=temp_workspace, strict=True)
+
+
+def test_cli_strict_integrity_prints_json_report(tmp_path):
+    import json
+    import subprocess
+    import sys
+
+    (tmp_path / "bad.py").write_text("def broken(:\n")
+    repo_root = Path(__file__).parent.parent
+    res = subprocess.run(
+        [sys.executable, "-m", "rollback.cli", "integrity", "--strict", "--json", "--root", str(tmp_path)],
+        cwd=str(repo_root), capture_output=True, text=True, env={"PYTHONPATH": str(repo_root)},
+    )
+    assert res.returncode == 1
+    report = json.loads(res.stdout)
+    assert report["failed_count"] == 1
+    assert report["failures"][0]["path"] == "bad.py"

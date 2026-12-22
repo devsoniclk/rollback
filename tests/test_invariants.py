@@ -196,3 +196,34 @@ def test_cli_invariant_commands_refuse_a_broken_rules_file(tmp_path):
         assert "Cannot read invariant rules" in res.stdout
     # The broken file was not saved over.
     assert config.read_text() == broken
+
+
+def test_cli_strict_invariant_test_lists_violations(tmp_path):
+    import json
+    import subprocess
+
+    (tmp_path / "app.py").write_text("eval('1')\n")
+    gate = InvariantGate(tmp_path)
+    gate.add_rule(InvariantRule(
+        name="no_eval", rule_type=InvariantType.REGEX_PROHIBIT,
+        target_pattern=r"\beval\(", file_glob="*.py",
+    ))
+    gate.save_rules()
+    repo_root = Path(__file__).parent.parent
+
+    def run(*extra):
+        return subprocess.run(
+            [sys.executable, "-m", "rollback.cli", "invariant", "test", "--strict", *extra,
+             "--root", str(tmp_path)],
+            cwd=str(repo_root), capture_output=True, text=True, env={"PYTHONPATH": str(repo_root)},
+        )
+
+    res = run()
+    assert res.returncode == 1
+    assert "Invariant Verification [FAILED]: 0/1" in res.stdout
+    assert "no_eval in app.py" in res.stdout
+
+    res = run("--json")
+    assert res.returncode == 1
+    report = json.loads(res.stdout)
+    assert report["violations"][0]["rule_name"] == "no_eval"
