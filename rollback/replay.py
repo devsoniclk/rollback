@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import hashlib
 import time
 from dataclasses import dataclass, field
 from typing import Callable, List, Optional, TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from .core import RollbackSession
+    from .core import Checkpoint, RollbackSession
 
 
 @dataclass
@@ -37,6 +38,24 @@ class ReplayEngine:
 
     def __init__(self, session: RollbackSession):
         self.session = session
+
+    def _matches_checkpoint(self, cp: Checkpoint) -> bool:
+        """True when every file the checkpoint recorded is on disk with its SHA-256."""
+        for rel_p, fs in cp.files.items():
+            full_p = self.session.root / rel_p
+            if not fs.exists:
+                if full_p.exists():
+                    return False
+                continue
+            if not full_p.is_file():
+                return False
+            hasher = hashlib.sha256()
+            with open(full_p, "rb") as f:
+                while chunk := f.read(65536):
+                    hasher.update(chunk)
+            if hasher.hexdigest() != fs.sha256:
+                return False
+        return True
 
     def resolve_path(self, from_id: Optional[str], to_id: str) -> List[str]:
         """
@@ -116,17 +135,7 @@ class ReplayEngine:
                     # Apply checkpoint state
                     self.session.revert(step_cid, dry_run=False)
 
-                    # Verify hashes of target files
-                    for rel_p, fs in step_cp.files.items():
-                        full_p = self.session.root / rel_p
-                        if fs.exists:
-                            if not full_p.exists():
-                                verified = False
-                                break
-                        else:
-                            if full_p.exists():
-                                verified = False
-                                break
+                    verified = self._matches_checkpoint(step_cp)
 
                 dur_ms = (time.perf_counter() - t_start) * 1000.0
                 rstep = ReplayStep(
@@ -150,16 +159,7 @@ class ReplayEngine:
 
             if not dry_run:
                 self.session.revert(target_id, dry_run=False)
-                for rel_p, fs in target_cp.files.items():
-                    full_p = self.session.root / rel_p
-                    if fs.exists:
-                        if not full_p.exists():
-                            verified = False
-                            break
-                    else:
-                        if full_p.exists():
-                            verified = False
-                            break
+                verified = self._matches_checkpoint(target_cp)
 
             dur_ms = (time.perf_counter() - t_start) * 1000.0
             rstep = ReplayStep(
@@ -175,11 +175,16 @@ class ReplayEngine:
             if on_step:
                 on_step(rstep)
 
+        all_verified = all(step.verified for step in steps)
+        message = f"Replayed {len(steps)} step(s) to checkpoint '{target_id[:8]}' ({'dry-run' if dry_run else 'live'})."
+        if not all_verified:
+            failed = [step.to_checkpoint_id for step in steps if not step.verified]
+            message += f" Verification failed for: {', '.join(failed)}."
         return ReplaySummary(
-            success=True,
+            success=all_verified,
             target_checkpoint_id=target_id,
             steps_count=len(steps),
             steps=steps,
             final_checkpoint_id=target_id,
-            message=f"Replayed {len(steps)} step(s) to checkpoint '{target_id[:8]}' ({'dry-run' if dry_run else 'live'}).",
+            message=message,
         )
