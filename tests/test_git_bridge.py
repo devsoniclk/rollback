@@ -1,4 +1,5 @@
 import subprocess
+import pytest
 from pathlib import Path
 from rollback.core import RollbackSession
 from rollback.git_bridge import GitBridge
@@ -66,3 +67,14 @@ def test_git_import_keeps_subjects_containing_pipes(tmp_path: Path):
     cids = GitBridge(session).import_from_git(max_commits=1)
     assert len(cids) == 1
     assert session.get_checkpoint(cids[0]).label == "git: Support a|b syntax in the parser"
+
+
+def test_git_export_rejects_unknown_branch(tmp_path: Path):
+    session = RollbackSession(root_dir=str(tmp_path))
+    (tmp_path / "a.txt").write_text("one\n")
+    session.checkpoint("one")
+
+    with pytest.raises(ValueError, match="'typo' does not exist"):
+        GitBridge(session).export_to_git(branch="typo")
+    # Nothing was exported and no repository was created.
+    assert not (tmp_path / ".git").exists()
