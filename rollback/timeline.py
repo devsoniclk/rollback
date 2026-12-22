@@ -59,13 +59,12 @@ class TimelineGraph:
             head_id = None
 
         nodes: List[TimelineNode] = []
-        for i, cp in enumerate(checkpoints):
+        for cp in checkpoints:
             cp_branch = getattr(cp, "branch", "main") or "main"
             if branch and cp_branch != branch:
                 continue
 
             iso_time = datetime.fromtimestamp(cp.timestamp).strftime("%Y-%m-%d %H:%M:%S")
-            parent_id = checkpoints[i - 1].id if i > 0 else None
 
             # Calculate file delta count if available
             files_count = len(cp.files) if hasattr(cp, "files") else 0
@@ -81,7 +80,7 @@ class TimelineGraph:
                 tags=cp_tags.get(cp.id, []),
                 files_count=files_count,
                 is_head=(cp.id == head_id),
-                parent_id=parent_id,
+                parent_id=cp.parent_id,
                 delta_added=delta_added,
                 delta_removed=delta_removed,
             )
