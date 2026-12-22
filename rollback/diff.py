@@ -116,7 +116,7 @@ def compute_diff(
         to_files = to_cp.files
         to_id = to_cp.id
     else:
-        to_files = session.scan_workspace()
+        to_files = session.scan_workspace(store_blobs=False)
         to_id = "LIVE_WORKSPACE"
 
     all_paths = set(from_cp.files.keys()).union(to_files.keys())

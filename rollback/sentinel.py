@@ -82,7 +82,7 @@ class WorkspaceSentinel:
         head_id = self.session.resolve_checkpoint_id("HEAD") if self.session.history else None
         head_cp = self.session.get_checkpoint(head_id) if head_id else None
 
-        current_states = self.session.scan_workspace()
+        current_states = self.session.scan_workspace(store_blobs=False)
         filter_paths = set(paths) if paths else None
 
         modified_files: List[str] = []

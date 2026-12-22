@@ -150,7 +150,7 @@ class SelectiveRevertEngine:
         if not cp:
             raise SelectiveRevertError(f"Checkpoint '{cid}' does not exist.")
 
-        current_states = self.session.scan_workspace()
+        current_states = self.session.scan_workspace(store_blobs=False)
         operations: List[SelectiveFileOperation] = []
         total_bytes = 0
 
