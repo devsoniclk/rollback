@@ -169,3 +169,32 @@ def test_exported_patch_is_accepted_by_git_apply(tmp_path: Path):
     assert (tmp_path / "new.txt").read_text() == "fresh\n"
     assert not (tmp_path / "gone.txt").exists()
     assert not (tmp_path / "dev").exists()
+
+
+def test_patch_roundtrip_for_files_without_final_newline(tmp_path: Path):
+    session = RollbackSession(root_dir=str(tmp_path))
+    f = tmp_path / "VERSION"
+    f.write_text("1.0")
+    other = tmp_path / "notes.txt"
+    other.write_text("first\nlast")
+    cp1 = session.checkpoint("v1")
+
+    f.write_text("1.1")
+    other.write_text("first\nlast\nadded\n")
+    cp2 = session.checkpoint("v2")
+
+    patch_text = export_patch(session, cp1.id, cp2.id)
+    # The changed lines stay on separate lines, followed by the standard marker.
+    assert "-1.0\n\\ No newline at end of file\n+1.1\n\\ No newline at end of file\n" in patch_text
+
+    session.revert(cp1.id)
+    res = apply_patch(session, patch_text)
+    assert res.status == "applied", res.failed_hunks
+    assert f.read_text() == "1.1"
+    assert other.read_text() == "first\nlast\nadded\n"
+
+    # Applying the reverse direction restores the missing final newline state.
+    back = apply_patch(session, export_patch(session, cp2.id, cp1.id))
+    assert back.status == "applied", back.failed_hunks
+    assert f.read_text() == "1.0"
+    assert other.read_text() == "first\nlast"

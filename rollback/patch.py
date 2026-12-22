@@ -96,6 +96,10 @@ def _git_mode(mode: Optional[int]) -> str:
     return "100755" if mode is not None and mode & 0o111 else "100644"
 
 
+def _drop_line_break(line: str) -> str:
+    return line[:-1] if line.endswith("\n") else line
+
+
 def _apply_hunks_to_lines(lines: List[str], hunks: List[List[str]]) -> Tuple[List[str], bool, str]:
     """
     Applies unified diff hunks sequentially to an array of lines.
@@ -114,14 +118,25 @@ def _apply_hunks_to_lines(lines: List[str], hunks: List[List[str]]) -> Tuple[Lis
         # Separate lines by operation
         expected_old: List[str] = []
         new_chunk: List[str] = []
+        last_side = ""
         for line in hunk[1:]:
             if line.startswith(" "):
                 expected_old.append(line[1:])
                 new_chunk.append(line[1:])
+                last_side = " "
             elif line.startswith("-"):
                 expected_old.append(line[1:])
+                last_side = "-"
             elif line.startswith("+"):
                 new_chunk.append(line[1:])
+                last_side = "+"
+            elif line.startswith("\\"):
+                # "\ No newline at end of file": the line before it has no
+                # line break in the file it belongs to.
+                if last_side in (" ", "-") and expected_old:
+                    expected_old[-1] = _drop_line_break(expected_old[-1])
+                if last_side in (" ", "+") and new_chunk:
+                    new_chunk[-1] = _drop_line_break(new_chunk[-1])
 
         # Verify context match
         match_len = len(expected_old)
