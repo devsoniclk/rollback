@@ -54,3 +54,31 @@ def test_unprotected_names_still_allowed(tmp_path: Path):
     policy = SecurityPolicy(allowed_root=tmp_path)
     for name in ("README.md", "environment.py", "keys.py"):
         assert not policy.is_protected(name)
+
+
+def test_revert_with_policy_ignores_untouched_protected_files(tmp_path: Path):
+    policy = SecurityPolicy(allowed_root=tmp_path)
+    session = RollbackSession(root_dir=str(tmp_path), security_policy=policy)
+    (tmp_path / ".env").write_text("SECRET=1\n")
+    app = tmp_path / "app.py"
+    app.write_text("x = 1\n")
+    cp = session.checkpoint("clean")
+
+    app.write_text("x = 2\n")
+    actions = session.revert(cp.id)
+    assert actions == {"app.py": "restored"}
+    assert app.read_text() == "x = 1\n"
+    assert (tmp_path / ".env").read_text() == "SECRET=1\n"
+
+
+def test_revert_with_policy_still_refuses_to_rewrite_protected_files(tmp_path: Path):
+    policy = SecurityPolicy(allowed_root=tmp_path)
+    session = RollbackSession(root_dir=str(tmp_path), security_policy=policy)
+    env = tmp_path / ".env"
+    env.write_text("SECRET=1\n")
+    cp = session.checkpoint("clean")
+
+    env.write_text("SECRET=2\n")
+    with pytest.raises(SecurityViolationError):
+        session.revert(cp.id)
+    assert env.read_text() == "SECRET=2\n"
