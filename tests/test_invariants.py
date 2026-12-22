@@ -1,3 +1,4 @@
+import json
 import sys
 import tempfile
 from pathlib import Path
@@ -227,3 +228,25 @@ def test_cli_strict_invariant_test_lists_violations(tmp_path):
     assert res.returncode == 1
     report = json.loads(res.stdout)
     assert report["violations"][0]["rule_name"] == "no_eval"
+
+
+@pytest.mark.parametrize("rule_type", ["regex_forbid", "Command", 5, None])
+def test_unknown_rule_type_is_refused_not_run_as_a_command(tmp_path, rule_type):
+    config = tmp_path / ".rollback" / "invariants.json"
+    config.parent.mkdir()
+    # A misspelled regex rule whose pattern would also be a shell command.
+    config.write_text(json.dumps({"rules": [{
+        "name": "no_prints", "rule_type": rule_type,
+        "target_pattern": "touch PWNED", "file_glob": "*.py",
+    }]}))
+
+    with pytest.raises(ValueError, match="Unknown invariant rule type"):
+        InvariantGate(tmp_path)
+    with pytest.raises(ValueError, match="Cannot read invariant rules"):
+        RollbackSession(root_dir=str(tmp_path)).assert_invariants(strict=False)
+    assert not (tmp_path / "PWNED").exists()
+
+
+def test_rule_without_a_type_is_still_a_command():
+    rule = InvariantRule.from_dict({"name": "tests", "target_pattern": "true"})
+    assert rule.rule_type == InvariantType.COMMAND

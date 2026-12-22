@@ -47,11 +47,14 @@ class InvariantRule:
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> InvariantRule:
         rule_type = data.get("rule_type", "command")
-        if isinstance(rule_type, str):
-            try:
-                rule_type = InvariantType(rule_type)
-            except ValueError:
-                rule_type = InvariantType.COMMAND
+        # An unknown type must not fall back to "command": that would hand a
+        # regex or glob from a misspelled rule to the shell.
+        try:
+            rule_type = InvariantType(rule_type)
+        except ValueError:
+            raise ValueError(
+                f"Unknown invariant rule type {rule_type!r} in rule {data.get('name')!r}"
+            ) from None
         return cls(
             name=data["name"],
             rule_type=rule_type,
