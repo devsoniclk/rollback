@@ -138,6 +138,17 @@ class MergeEngine:
     def __init__(self, session: RollbackSession):
         self.session = session
 
+    def _merge_target(self, rel_path: str) -> Path:
+        """Workspace path merge may write or remove for a journal entry.
+
+        Checkpoint paths come from the journal, which an imported bundle can forge,
+        so they get the same containment and policy checks as revert.
+        """
+        target = self.session._safe_workspace_path(rel_path)
+        if self.session.security_policy:
+            self.session.security_policy.validate_target_path(target)
+        return target
+
     def merge(
         self,
         source_branch: str,
@@ -230,7 +241,7 @@ class MergeEngine:
 
             # Case 3: Source changed, target untouched -> accept source
             if tgt_sha == anc_sha and tgt_exists == anc_exists:
-                dest = self.session.root / p
+                dest = self._merge_target(p)
                 if src_exists:
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     src_blob = self.session._blob_path_for(s_src) if s_src else None
@@ -269,7 +280,7 @@ class MergeEngine:
                 src_label=source_branch,
             )
 
-            dest = self.session.root / p
+            dest = self._merge_target(p)
             dest.parent.mkdir(parents=True, exist_ok=True)
             with open(dest, "w", encoding="utf-8") as f:
                 f.writelines(merged_lines)

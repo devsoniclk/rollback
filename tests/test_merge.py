@@ -1,7 +1,9 @@
+import json
 import pytest
 from pathlib import Path
 from rollback.core import RollbackSession
 from rollback.merge import MergeConflictError
+from rollback.security import SecurityViolationError
 
 
 def test_merge_fast_forward(tmp_path: Path):
@@ -141,3 +143,33 @@ def test_merge_already_up_to_date(tmp_path: Path):
     session.create_branch("feature")
     res = session.merge_branch("feature")
     assert res.status == "up-to-date"
+
+
+def test_merge_refuses_journal_paths_outside_workspace(tmp_path):
+    root = tmp_path / "ws"
+    root.mkdir()
+    session = RollbackSession(root_dir=str(root))
+    (root / "base.txt").write_text("base\n")
+    session.checkpoint("base")
+
+    session.create_branch("feature")
+    session.checkout("feature")
+    (root / "feature.txt").write_text("feature\n")
+    feature_cp = session.checkpoint("feature work")
+
+    session.checkout("main")
+    (root / "main.txt").write_text("main\n")
+    session.checkpoint("main work")
+
+    # A forged journal (for example from an imported bundle) points a file
+    # entry outside the workspace.
+    cp_file = session.checkpoints_dir / f"{feature_cp.id}.json"
+    data = json.loads(cp_file.read_text())
+    entry = dict(data["files"]["feature.txt"])
+    entry["path"] = "../escaped.txt"
+    data["files"]["../escaped.txt"] = entry
+    cp_file.write_text(json.dumps(data))
+
+    with pytest.raises(SecurityViolationError):
+        session.merge_branch("feature")
+    assert not (tmp_path / "escaped.txt").exists()
