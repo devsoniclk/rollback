@@ -6,6 +6,7 @@ with automatic instantaneous revert on proposal rejection, equivocation, or Byza
 from __future__ import annotations
 
 import hashlib
+import math
 import time
 from typing import Any, Dict, List, Optional, Tuple, Union
 
@@ -109,9 +110,15 @@ class ConsensusGuardedSession:
         if self.is_aborted:
             raise ConsensusVerificationError("Transaction has been aborted.")
 
-        cert_dict = certificate if isinstance(certificate, dict) else certificate.to_dict()
-
-        is_valid, validation_info = self._validate_certificate(cert_dict, signers)
+        # A certificate that cannot be checked is rejected like any other, so
+        # the workspace goes back to the baseline instead of keeping changes.
+        try:
+            cert_dict = certificate if isinstance(certificate, dict) else certificate.to_dict()
+            if not isinstance(cert_dict, dict):
+                raise TypeError("certificate is not an object")
+            is_valid, validation_info = self._validate_certificate(cert_dict, signers)
+        except (AttributeError, TypeError, ValueError) as exc:
+            is_valid, validation_info = False, {"error": f"Malformed certificate: {exc}"}
 
         if not is_valid:
             # Revert immediately
@@ -196,15 +203,15 @@ class ConsensusGuardedSession:
 
         # Without a positive quorum, zero votes would satisfy every check below
         # and a bare {"is_finalized": true} would commit unapproved changes.
-        if (
-            isinstance(quorum_threshold, bool)
-            or not isinstance(quorum_threshold, (int, float))
-            or quorum_threshold <= 0
-        ):
+        # NaN compares false against everything, so it would pass every check.
+        if not _is_finite_number(quorum_threshold) or quorum_threshold <= 0:
             return False, {
                 "error": f"Certificate has no positive quorum threshold ({quorum_threshold!r})",
                 "quorum_threshold": quorum_threshold,
             }
+
+        if not _is_finite_number(committed_weight):
+            return False, {"error": f"Certificate committed weight is not a number ({committed_weight!r})"}
 
         if committed_weight < quorum_threshold:
             return False, {
@@ -225,6 +232,8 @@ class ConsensusGuardedSession:
                 return False, {"error": f"Vote from slashed agent '{voter}' found in precommit quorum"}
             if voter in voted_agents:
                 return False, {"error": f"Duplicate vote from agent '{voter}' in precommits (equivocation)"}
+            if not _is_finite_number(weight):
+                return False, {"error": f"Vote from agent '{voter}' has a weight that is not a number ({weight!r})"}
             voted_agents.add(voter)
             valid_precommit_weight += weight
 
@@ -249,3 +258,7 @@ class ConsensusGuardedSession:
             "timestamp": time.time(),
             "data": data,
         })
+
+
+def _is_finite_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
