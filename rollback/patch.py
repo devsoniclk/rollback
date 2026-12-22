@@ -54,10 +54,22 @@ def export_patch(
         "",
     ]
 
+    from_cp = session.get_checkpoint(diff_summary.from_id)
+    live = diff_summary.to_id == "LIVE_WORKSPACE"
+    to_cp = None if live else session.get_checkpoint(diff_summary.to_id)
+
     body: List[str] = []
     for f in diff_summary.files:
         if f.patch:
-            body.append(f"diff --git a/{f.path} b/{f.path}")
+            body.append(f"diff --git a/{f.path} b/{f.path}\n")
+            # git apply needs these lines to tell a created or deleted file from
+            # one renamed to or from a file called 'dev/null'.
+            if f.change_type == "added":
+                mode = _git_mode(to_cp.files.get(f.path).mode if to_cp else _live_mode(session, f.path))
+                body.append(f"new file mode {mode}\n")
+            elif f.change_type == "deleted":
+                mode = _git_mode(from_cp.files.get(f.path).mode if from_cp else None)
+                body.append(f"deleted file mode {mode}\n")
             body.append(f.patch)
             if not f.patch.endswith("\n"):
                 body.append("\n")
@@ -70,6 +82,18 @@ def export_patch(
         out_p.write_text(full_patch, encoding="utf-8")
 
     return full_patch
+
+
+def _live_mode(session: RollbackSession, rel_path: str) -> Optional[int]:
+    try:
+        return (session.root / rel_path).stat().st_mode
+    except OSError:
+        return None
+
+
+def _git_mode(mode: Optional[int]) -> str:
+    """The file mode git records for a regular file: executable or not."""
+    return "100755" if mode is not None and mode & 0o111 else "100644"
 
 
 def _apply_hunks_to_lines(lines: List[str], hunks: List[List[str]]) -> Tuple[List[str], bool, str]:
