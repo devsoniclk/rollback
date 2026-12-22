@@ -162,6 +162,29 @@ class TestRollbackConsensusBridge:
             assert "stable" in f.read()
 
 
+    @pytest.mark.parametrize(
+        "cert",
+        [
+            {"is_finalized": True},
+            {"is_finalized": True, "quorum_threshold": 0, "committed_weight": 0, "precommits": []},
+            {"is_finalized": True, "quorum_threshold": -1, "committed_weight": 0},
+        ],
+    )
+    def test_certificate_without_a_quorum_is_rejected(self, cert):
+        session = create_session(root_dir=self.temp_dir)
+        guarded = ConsensusGuardedSession(session, proposal_id="prop-empty-05")
+        guarded.stage()
+
+        with open(self.file_path, "w") as f:
+            f.write("{\"unapproved\": true}\n")
+
+        with pytest.raises(ConsensusVerificationError, match="no positive quorum threshold"):
+            guarded.verify_and_commit(cert)
+
+        with open(self.file_path, "r") as f:
+            assert "stable" in f.read()
+
+
 class TestRollbackConcurrencyOCC:
 
     def setup_method(self):

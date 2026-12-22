@@ -172,6 +172,18 @@ class ConsensusGuardedSession:
         if not is_finalized:
             return False, {"error": "Certificate is not marked finalized"}
 
+        # Without a positive quorum, zero votes would satisfy every check below
+        # and a bare {"is_finalized": true} would commit unapproved changes.
+        if (
+            isinstance(quorum_threshold, bool)
+            or not isinstance(quorum_threshold, (int, float))
+            or quorum_threshold <= 0
+        ):
+            return False, {
+                "error": f"Certificate has no positive quorum threshold ({quorum_threshold!r})",
+                "quorum_threshold": quorum_threshold,
+            }
+
         if committed_weight < quorum_threshold:
             return False, {
                 "error": f"Committed weight ({committed_weight}) < quorum threshold ({quorum_threshold})",
