@@ -404,3 +404,11 @@ def test_mcp_server_survives_malformed_requests(tmp_path: Path, monkeypatch) -> 
     assert responses[4]["error"]["code"] == -32602
     assert responses[5]["error"]["code"] == -32700
     assert responses[6]["result"] == {}
+
+
+def test_readme_lists_every_mcp_tool(tmp_path: Path) -> None:
+    readme = (Path(__file__).resolve().parent.parent / "README.md").read_text(encoding="utf-8")
+    tools = [t["name"] for t in RollbackMCPServer(root_dir=str(tmp_path)).get_tool_definitions()]
+    missing = [name for name in tools if f"- `{name}`:" not in readme]
+    assert missing == []
+    assert f"({len(tools)} tools)" in readme
